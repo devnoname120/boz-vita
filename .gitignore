@@ -1,0 +1,14 @@
+.DS_Store
+.idea/
+__pycache__/
+*.py[cod]
+
+/apk/
+/build/
+/build-*/
+/cmake-build-*/
+
+/tools/boz_multiplayer_server/boz-multiplayer-server
+/tools/boz_multiplayer_server/boz-multiplayer-server.exe
+/tools/boz_multiplayer_server/primary/.env
+/tools/boz_multiplayer_server/secondary/.env

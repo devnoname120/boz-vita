@@ -1,0 +1,62 @@
+services:
+  boz-primary:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    # FRPS shares this bridge namespace, so its TCP 7000 mapping lives here.
+    ports:
+      - "3074:3074/tcp"
+      - "3478:3478/udp"
+      - "3479:3479/udp"
+      - "7000:7000/tcp"
+    command:
+      - --verbose
+      - --bind
+      - 0.0.0.0
+      - --stun-public-ip
+      - ${BOZ_PRIMARY_PUBLIC_IP:?set BOZ_PRIMARY_PUBLIC_IP in .env}
+      - --stun-role
+      - primary
+      - --stun-peer-ip
+      - ${BOZ_SECONDARY_PUBLIC_IP:?set BOZ_SECONDARY_PUBLIC_IP in .env}
+      - --stun-control-address
+      - 127.0.0.1:3490
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: "10"
+
+  frps:
+    image: fatedier/frps:v0.69.0
+    # Sharing only BOZ's private namespace keeps TCP 3490 on loopback without
+    # granting either container access to the host network namespace.
+    network_mode: service:boz-primary
+    depends_on:
+      - boz-primary
+    environment:
+      FRP_TOKEN: ${FRP_TOKEN:?set FRP_TOKEN in .env}
+    volumes:
+      - ./frps.toml:/etc/frp/frps.toml:ro
+    command:
+      - -c
+      - /etc/frp/frps.toml
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: "10"

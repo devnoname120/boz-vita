@@ -1,0 +1,19 @@
+bindAddr = "0.0.0.0"
+bindPort = 7000
+proxyBindAddr = "127.0.0.1"
+
+transport.tls.force = true
+
+auth.method = "token"
+auth.token = "{{ .Envs.FRP_TOKEN }}"
+auth.additionalScopes = ["HeartBeats", "NewWorkConns"]
+
+# The secondary server can expose only its loopback-only STUN-control listener.
+# This proxy also binds to loopback inside the BOZ/FRPS bridge namespace.
+allowPorts = [
+  { single = 3490 },
+]
+
+log.to = "console"
+log.level = "info"
+log.disablePrintColor = true

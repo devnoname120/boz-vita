@@ -1,0 +1,24 @@
+#ifndef BOZ_PATHS_H
+#define BOZ_PATHS_H
+
+#define BOZ_GAME_DATA_PATH DATA_PATH "data/"
+#define BOZ_CACHE_PATH DATA_PATH "cache/"
+
+#define BOZ_CONFIG_PATH DATA_PATH "config.txt"
+#define BOZ_CONSOLE_TEXT_PATH DATA_PATH "console.txt"
+#define BOZ_APK_PATH DATA_PATH "boz.apk"
+
+#define BOZ_APK_ASSETS_PATH BOZ_CACHE_PATH "assets/"
+#define BOZ_DATA_GLES1_PATH BOZ_CACHE_PATH "gles1/"
+#define BOZ_SHADER_CACHE_ROOT_PATH BOZ_CACHE_PATH "shaders"
+#define BOZ_LEGACY_SHADER_CACHE_PATH "ux0:data/shader_cache/BOZ000001"
+#define BOZ_RESOURCE_BUILD_STYLE "gles1"
+#define BOZ_RESOURCE_RUNTIME_PATH "data-gles1/"
+#define BOZ_RESOURCE_ARCHIVE_SUFFIX "_gles1.dz"
+#define BOZ_RESOURCE_ARCHIVE_TMP_SUFFIX "_gles1.dz.tmp"
+#define BOZ_RAM_PATH BOZ_GAME_DATA_PATH "ram/"
+
+#define BOZ_GAME_S3E_PATH BOZ_APK_ASSETS_PATH "boz.s3e"
+#define BOZ_GAME_S3E_DEC_PATH BOZ_APK_ASSETS_PATH "boz.s3e.dec"
+
+#endif

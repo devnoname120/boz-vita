@@ -1,0 +1,18 @@
+serverAddr = "{{ .Envs.BOZ_PRIMARY_PUBLIC_IP }}"
+serverPort = 7000
+loginFailExit = false
+
+transport.tls.enable = true
+
+auth.method = "token"
+auth.token = "{{ .Envs.FRP_TOKEN }}"
+auth.additionalScopes = ["HeartBeats", "NewWorkConns"]
+
+[[proxies]]
+name = "boz-stun-control"
+type = "tcp"
+# BOZ and FRPC share a private bridge network namespace.
+localIP = "127.0.0.1"
+localPort = 3490
+remotePort = 3490
+transport.useEncryption = true

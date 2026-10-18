@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+*.a -text
+*.bin -text
+*.png -text
+*.self -text
+*.velf -text
+*.vpk -text
+extras/urandom -text

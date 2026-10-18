@@ -1,0 +1,46 @@
+cmake_minimum_required(VERSION 3.19)
+
+if (NOT DEFINED VITASDK)
+  set(VITASDK "$ENV{VITASDK}")
+endif()
+
+set(STANDALONE "@BOZ_STANDALONE_VPK@")
+set(ZIP "@BOZ_LGPL_RELINK_ZIP@")
+set(WORK "@CMAKE_BINARY_DIR@/lgpl-relink-validate")
+
+function(run_at dir)
+  execute_process(COMMAND ${ARGN} WORKING_DIRECTORY "${dir}" COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+
+foreach(path IN ITEMS "${STANDALONE}" "${ZIP}")
+  file(SIZE "${path}" size)
+endforeach()
+
+file(REMOVE_RECURSE "${WORK}")
+file(MAKE_DIRECTORY "${WORK}")
+run_at("${WORK}" "${CMAKE_COMMAND}" -E tar xf "${ZIP}")
+
+set(KIT "${WORK}/@BOZ_LGPL_KIT_NAME@")
+foreach(path IN ITEMS
+        "${KIT}/app/boz_vita-app.o"
+        "${KIT}/lgpl-libs/README.md"
+        "${KIT}/lgpl-libs/vitagl/source/vitagl-source.zip"
+        "${KIT}/lgpl-libs/vitagl/release/libvitaGL.a"
+        "${KIT}/system-stubs/libSceLiveAreaUtil_stub.a"
+        "${KIT}/relink/relink.cmake"
+        "${KIT}/README.md"
+        "${KIT}/licenses/LGPL-3.0.txt"
+        "${KIT}/licenses/LGPL-2.1.txt"
+        "${KIT}/notices/THIRD-PARTY-NOTICES.txt")
+  file(SIZE "${path}" size)
+endforeach()
+
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DOUT_DIR=${WORK}/release-lib" -P "${KIT}/relink/relink.cmake" COMMAND_ERROR_IS_FATAL ANY)
+file(SIZE "${WORK}/release-lib/boz_vita.vpk" size)
+
+file(MAKE_DIRECTORY "${WORK}/rebuilt-vitagl")
+run_at("${WORK}/rebuilt-vitagl" "${CMAKE_COMMAND}" -E tar xf "${KIT}/lgpl-libs/vitagl/source/vitagl-source.zip")
+file(APPEND "${WORK}/rebuilt-vitagl/vitagl/source/debug.c" "\n/* relink validation */\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env @BOZ_VITAGL_FLAGS_CMAKE@ make -C "${WORK}/rebuilt-vitagl/vitagl" COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DVITAGL_A=${WORK}/rebuilt-vitagl/vitagl/libvitaGL.a" "-DOUT_DIR=${WORK}/rebuilt-vitagl-vpk" -P "${KIT}/relink/relink.cmake" COMMAND_ERROR_IS_FATAL ANY)
+file(SIZE "${WORK}/rebuilt-vitagl-vpk/boz_vita.vpk" size)

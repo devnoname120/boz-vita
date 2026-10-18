@@ -1,0 +1,60 @@
+services:
+  boz-secondary:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    ports:
+      - "3478:3478/udp"
+      - "3479:3479/udp"
+    command:
+      - --verbose
+      - --bind
+      - 0.0.0.0
+      - --stun-public-ip
+      - ${BOZ_SECONDARY_PUBLIC_IP:?set BOZ_SECONDARY_PUBLIC_IP in .env}
+      - --stun-role
+      - secondary
+      - --stun-peer-ip
+      - ${BOZ_PRIMARY_PUBLIC_IP:?set BOZ_PRIMARY_PUBLIC_IP in .env}
+      - --stun-control-address
+      - 127.0.0.1:3490
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: "10"
+
+  frpc:
+    image: fatedier/frpc:v0.69.0
+    # Sharing only BOZ's private namespace lets FRPC reach loopback TCP 3490
+    # without granting either container access to the host network namespace.
+    network_mode: service:boz-secondary
+    environment:
+      BOZ_PRIMARY_PUBLIC_IP: ${BOZ_PRIMARY_PUBLIC_IP:?set BOZ_PRIMARY_PUBLIC_IP in .env}
+      FRP_TOKEN: ${FRP_TOKEN:?set FRP_TOKEN in .env}
+    volumes:
+      - ./frpc.toml:/etc/frp/frpc.toml:ro
+    command:
+      - -c
+      - /etc/frp/frpc.toml
+    depends_on:
+      - boz-secondary
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: "10"

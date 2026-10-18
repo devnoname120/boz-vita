@@ -1,0 +1,43 @@
+cmake_minimum_required(VERSION 3.19)
+
+set(KIT "@BOZ_LGPL_KIT_ROOT@")
+file(REMOVE_RECURSE "${KIT}")
+file(MAKE_DIRECTORY
+     "${KIT}/app"
+     "${KIT}/lgpl-libs/vitagl/source"
+     "${KIT}/lgpl-libs/vitagl/release"
+     "${KIT}/system-stubs"
+     "${KIT}/relink"
+     "${KIT}/package/sce_sys/livearea/contents"
+     "${KIT}/licenses"
+     "${KIT}/notices")
+
+configure_file("@BOZ_LGPL_APP_OBJECT@" "${KIT}/app/boz_vita-app.o" COPYONLY)
+configure_file("@BOZ_VITAGL_SOURCE_ZIP@" "${KIT}/lgpl-libs/vitagl/source/vitagl-source.zip" COPYONLY)
+configure_file("@BOZ_VITAGL_ARCHIVE@" "${KIT}/lgpl-libs/vitagl/release/libvitaGL.a" COPYONLY)
+configure_file("@BOZ_LIVEAREA_BGAPP_STUB@" "${KIT}/system-stubs/libSceLiveAreaUtil_stub.a" COPYONLY)
+configure_file("@BOZ_LGPL_WORK_DIR@/relink.cmake" "${KIT}/relink/relink.cmake" COPYONLY)
+configure_file("@BOZ_LGPL_WORK_DIR@/lgpl-libs-README.md" "${KIT}/lgpl-libs/README.md" COPYONLY)
+configure_file("@BOZ_LGPL_WORK_DIR@/README.md" "${KIT}/README.md" COPYONLY)
+configure_file("@BOZ_LGPL_WORK_DIR@/THIRD-PARTY-NOTICES.txt" "${KIT}/notices/THIRD-PARTY-NOTICES.txt" COPYONLY)
+
+configure_file("@CMAKE_SOURCE_DIR@/extras/cpuinfo" "${KIT}/package/cpuinfo" COPYONLY)
+configure_file("@CMAKE_SOURCE_DIR@/extras/meminfo" "${KIT}/package/meminfo" COPYONLY)
+configure_file("@CMAKE_SOURCE_DIR@/extras/urandom" "${KIT}/package/urandom" COPYONLY)
+configure_file("@CMAKE_SOURCE_DIR@/extras/livearea/icon0.png" "${KIT}/package/sce_sys/icon0.png" COPYONLY)
+configure_file("@CMAKE_SOURCE_DIR@/extras/livearea/pic0.png" "${KIT}/package/sce_sys/pic0.png" COPYONLY)
+configure_file("@CMAKE_SOURCE_DIR@/extras/livearea/startup.png" "${KIT}/package/sce_sys/livearea/contents/startup.png" COPYONLY)
+configure_file("@CMAKE_SOURCE_DIR@/extras/livearea/bg0.png" "${KIT}/package/sce_sys/livearea/contents/bg0.png" COPYONLY)
+configure_file("@CMAKE_SOURCE_DIR@/extras/livearea/template.xml" "${KIT}/package/sce_sys/livearea/contents/template.xml" COPYONLY)
+
+configure_file("@BOZ_VITAGL_DIR@/COPYING" "${KIT}/licenses/GPL-3.0.txt" COPYONLY)
+configure_file("@BOZ_VITAGL_DIR@/COPYING.LESSER" "${KIT}/licenses/LGPL-3.0.txt" COPYONLY)
+
+foreach(pair IN ITEMS
+        "/usr/share/common-licenses/LGPL-2|LGPL-2.0.txt"
+        "/usr/share/common-licenses/LGPL-2.1|LGPL-2.1.txt")
+  string(REPLACE "|" ";" parts "${pair}")
+  list(GET parts 0 src)
+  list(GET parts 1 dst)
+  configure_file("${src}" "${KIT}/licenses/${dst}" COPYONLY)
+endforeach()

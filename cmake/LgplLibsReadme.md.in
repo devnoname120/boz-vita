@@ -1,0 +1,26 @@
+# LGPL Libraries
+
+Release: `@VITA_VPKNAME@.vpk`
+Application object: `app/boz_vita-app.o`
+softfp-vitasdk image: `atamanenko/vitasdk-softfp:latest`
+
+## vitaGL
+
+License: LGPL-3.0-or-later
+Linked as: `libvitaGL.a`
+Source: `lgpl-libs/vitagl/source/vitagl-source.zip`
+Release archive: `lgpl-libs/vitagl/release/libvitaGL.a`
+Commit: `@BOZ_VITAGL_HEAD@`
+Build flags: `@BOZ_BUNDLED_VITAGL_FLAGS_TEXT@`
+Relink variable: `VITAGL_A`
+
+## VitaSDK-softfp LGPL libraries
+
+Use the softfp Docker image and vdpm-compiled libraries replacements:
+
+| Variable | Archive | License |
+| --- | --- | --- |
+| `SNDFILE_A` | `$VITASDK/arm-vita-eabi/lib/libsndfile.a` | LGPL-2.1-or-later |
+| `MPG123_A` | `$VITASDK/arm-vita-eabi/lib/libmpg123.a` | LGPL-2.1-only |
+| `VITASHARK_A` | `$VITASDK/arm-vita-eabi/lib/libvitashark.a` | LGPL-3.0-or-later |
+| `MP3LAME_A` | `$VITASDK/arm-vita-eabi/lib/libmp3lame.a` | LGPL-2.0-or-later |

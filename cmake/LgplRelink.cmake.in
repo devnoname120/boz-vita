@@ -1,0 +1,70 @@
+cmake_minimum_required(VERSION 3.19)
+
+if (NOT DEFINED VITASDK)
+  set(VITASDK "$ENV{VITASDK}")
+endif()
+
+get_filename_component(KIT_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+if (NOT DEFINED OUT_DIR)
+  set(OUT_DIR "${KIT_ROOT}/build")
+endif()
+
+set(APP_OBJECT "${KIT_ROOT}/app/boz_vita-app.o")
+if (NOT DEFINED VITAGL_A)
+  set(VITAGL_A "${KIT_ROOT}/lgpl-libs/vitagl/release/libvitaGL.a")
+endif()
+if (NOT DEFINED SNDFILE_A)
+  set(SNDFILE_A "${VITASDK}/arm-vita-eabi/lib/libsndfile.a")
+endif()
+if (NOT DEFINED MPG123_A)
+  set(MPG123_A "${VITASDK}/arm-vita-eabi/lib/libmpg123.a")
+endif()
+if (NOT DEFINED VITASHARK_A)
+  set(VITASHARK_A "${VITASDK}/arm-vita-eabi/lib/libvitashark.a")
+endif()
+if (NOT DEFINED MP3LAME_A)
+  set(MP3LAME_A "${VITASDK}/arm-vita-eabi/lib/libmp3lame.a")
+endif()
+
+file(MAKE_DIRECTORY "${OUT_DIR}")
+set(ELF "${OUT_DIR}/boz_vita")
+set(VELF "${OUT_DIR}/boz_vita.velf")
+set(EBOOT "${OUT_DIR}/eboot.bin")
+set(SFO "${OUT_DIR}/boz_vita.vpk_param.sfo")
+set(VPK "${OUT_DIR}/boz_vita.vpk")
+set(PACKAGE_DIR "${KIT_ROOT}/package")
+set(LIVEAREA_BGAPP_STUB "${KIT_ROOT}/system-stubs/libSceLiveAreaUtil_stub.a")
+
+execute_process(COMMAND "${VITASDK}/bin/arm-vita-eabi-g++"
+                @BOZ_RELINK_LINK_FLAGS_CMAKE@
+                "${APP_OBJECT}" -o "${ELF}"
+                -Wl,--whole-archive -lpthread -Wl,--no-whole-archive
+                "${SNDFILE_A}" "${MPG123_A}"
+                -lopus -lvorbis -logg -lvorbisenc -lvorbisfile -lFLAC
+                "${MP3LAME_A}" "${VITAGL_A}" "${VITASHARK_A}"
+                -lSceShaccCgExt -lstdc++ -ltaihen_stub -lSceShaccCg_stub -lz -lm
+                -lScePgf_stub -lmathneon -lkubridge_stub
+                -lSceHid_stub -lSceNet_stub -lSceSysmodule_stub
+                -lSceTouch_stub -lSceMotion_stub -lSceAppMgr_stub
+                -lSceAppUtil_stub -lSceAudio_stub -lSceAudioIn_stub -lSceCommonDialog_stub
+                -lSceDisplay_stub -lSceKernelDmacMgr_stub -lSceCtrl_stub -lSceGxm_stub
+                -lScePower_stub -lSceTouch_stub -lSceLiveArea_stub "${LIVEAREA_BGAPP_STUB}" -lSceVshBridge_stub
+                -lSceMotion_stub -lSceAppMgr_stub -lSceAppUtil_stub -lSceAudio_stub
+                -lSceAudioIn_stub -lSceCommonDialog_stub -lSceDisplay_stub
+                -lSceKernelDmacMgr_stub -lSceCtrl_stub -lSceGxm_stub -lScePower_stub
+                -lSceVshBridge_stub
+                COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${VITASDK}/bin/vita-elf-create" "${ELF}" "${VELF}" COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${VITASDK}/bin/vita-make-fself" -c -na "${VELF}" "${EBOOT}" COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${VITASDK}/bin/vita-mksfoex" -d ATTRIBUTE2=12 -s APP_VER=@VITA_VERSION@ -s TITLE_ID=@VITA_TITLEID@ @VITA_APP_NAME@ "${SFO}" COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${VITASDK}/bin/vita-pack-vpk"
+                -a "${PACKAGE_DIR}/cpuinfo=cpuinfo"
+                -a "${PACKAGE_DIR}/meminfo=meminfo"
+                -a "${PACKAGE_DIR}/urandom=urandom"
+                -a "${PACKAGE_DIR}/sce_sys/icon0.png=sce_sys/icon0.png"
+                -a "${PACKAGE_DIR}/sce_sys/pic0.png=sce_sys/pic0.png"
+                -a "${PACKAGE_DIR}/sce_sys/livearea/contents/startup.png=sce_sys/livearea/contents/startup.png"
+                -a "${PACKAGE_DIR}/sce_sys/livearea/contents/bg0.png=sce_sys/livearea/contents/bg0.png"
+                -a "${PACKAGE_DIR}/sce_sys/livearea/contents/template.xml=sce_sys/livearea/contents/template.xml"
+                -s "${SFO}" -b "${EBOOT}" "${VPK}"
+                COMMAND_ERROR_IS_FATAL ANY)

@@ -1,0 +1,16 @@
+version: 2
+firmware: 3.60
+modules:
+  SceLiveAreaUtil:
+    nid: 0x6D180EF6
+    libraries:
+      SceLiveAreaUtil:
+        kernel: false
+        nid: 0x5303CB07
+        functions:
+          sceLiveAreaReplaceAllForTitleAsync: 0xEF2A3C3D
+      SceLiveAreaUtilBgApp:
+        kernel: false
+        nid: 0x6EC49E8F
+        functions:
+          sceLiveAreaEnableBgAppMode: 0x381D11E6

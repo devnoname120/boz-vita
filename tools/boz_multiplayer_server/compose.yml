@@ -1,0 +1,26 @@
+services:
+  multiplayer-server:
+    build:
+      context: .
+    image: boz-multiplayer-server:latest
+    network_mode: host
+    environment:
+      BOZ_STUN_SECONDARY_IP: ${BOZ_STUN_SECONDARY_IP:-}
+    command:
+      - --verbose
+      - --bind
+      - ${BOZ_STUN_PRIMARY_IP:-0.0.0.0}
+      - --stun-secondary-port
+      - ${BOZ_STUN_SECONDARY_PORT:-3479}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: "10"
