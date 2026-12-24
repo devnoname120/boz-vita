@@ -119,6 +119,21 @@ static BozBufferShadow *boz_buffer_shadows = NULL;
 static size_t boz_buffer_shadow_count = 0;
 static size_t boz_buffer_shadow_capacity = 0;
 
+#ifdef BOZ_DEAD_OPS_PROFILE
+static BozGlProfileCounters boz_gl_profile_counters;
+
+BozGlProfileCounters boz_gl_profile_take_counters(void) {
+  BozGlProfileCounters counters = boz_gl_profile_counters;
+  counters.buffers = (uint32_t)boz_buffer_shadow_count;
+  memset(&boz_gl_profile_counters, 0, sizeof(boz_gl_profile_counters));
+  return counters;
+}
+
+#define BOZ_GL_PROFILE_ADD(field, amount) (boz_gl_profile_counters.field += (uint32_t)(amount))
+#else
+#define BOZ_GL_PROFILE_ADD(field, amount) ((void)0)
+#endif
+
 static BozBufferShadow *boz_find_buffer_shadow(GLuint id) {
   for (size_t i = 0; i < boz_buffer_shadow_count; i++) {
     if (boz_buffer_shadows[i].id == id) {
@@ -574,6 +589,8 @@ static void boz_glBufferData(GLenum target, GLsizeiptr size, const GLvoid *data,
     boz_sync_element_array_buffer();
   }
   glBufferData(target, size, data, usage);
+  BOZ_GL_PROFILE_ADD(buffer_uploads, 1);
+  BOZ_GL_PROFILE_ADD(buffer_bytes, size);
   GLuint buffer = target == GL_ARRAY_BUFFER ? boz_bound_array_buffer : target == GL_ELEMENT_ARRAY_BUFFER ? boz_bound_element_array_buffer : 0;
   boz_replace_buffer_shadow(buffer, size, data);
 }
@@ -583,6 +600,8 @@ static void boz_glBufferSubData(GLenum target, GLintptr offset, GLsizeiptr size,
     boz_sync_element_array_buffer();
   }
   glBufferSubData(target, offset, size, data);
+  BOZ_GL_PROFILE_ADD(buffer_uploads, 1);
+  BOZ_GL_PROFILE_ADD(buffer_bytes, size);
   GLuint buffer = target == GL_ARRAY_BUFFER ? boz_bound_array_buffer : target == GL_ELEMENT_ARRAY_BUFFER ? boz_bound_element_array_buffer : 0;
   boz_update_buffer_shadow(buffer, offset, size, data);
 }
@@ -654,6 +673,160 @@ static void boz_glGetIntegerv(GLenum pname, GLint *data) {
   glGetIntegerv(pname, data);
 }
 
+typedef struct BozDrawCall {
+  int active;
+  GLint first;
+  GLsizei count;
+  /* 0 for glDrawArrays. */
+  GLenum index_type;
+  const GLvoid *indices;
+} BozDrawCall;
+
+typedef struct BozVertexArray {
+  /* 0 for client memory, where address is a pointer; an offset otherwise. */
+  GLuint buffer;
+  uintptr_t address;
+  uint32_t stride;
+  uint32_t components;
+  int constant;
+} BozVertexArray;
+
+static BozDrawCall boz_current_draw;
+
+/* vitaGL's per-frame GPU pool; it already copies client arrays there. */
+extern uint8_t *vgl_reserve_data_pool(uint32_t size);
+
+int boz_gl_is_drawing(void) { return boz_current_draw.active; }
+
+static uint32_t boz_attrib_component_size(GLenum type) {
+  switch (type) {
+  case GL_BYTE:
+  case GL_UNSIGNED_BYTE:
+    return 1u;
+  case GL_SHORT:
+  case GL_UNSIGNED_SHORT:
+  case GL_HALF_FLOAT:
+  case GL_HALF_FLOAT_OES:
+    return 2u;
+  default:
+    return 4u;
+  }
+}
+
+/* The array vitaGL currently holds for an attribute. */
+static int boz_read_vertex_array(const BozShaderAttribState *state, BozVertexArray *out) {
+  if (!state->enabled || !state->valid) {
+    return 0;
+  }
+  out->constant = 0;
+  out->components = (uint32_t)state->size;
+  if (state->type == GL_FIXED) {
+    out->buffer = 0u;
+    out->address = (uintptr_t)state->converted;
+    out->stride = out->components * (uint32_t)sizeof(GLfloat);
+  } else {
+    out->buffer = state->array_buffer;
+    out->address = (uintptr_t)state->pointer;
+    out->stride = state->stride > 0 ? (uint32_t)state->stride : out->components * boz_attrib_component_size(state->type);
+  }
+  return out->buffer || out->address;
+}
+
+/* vitaGL lists attributes in location order, so walk the locations upwards and
+ * match each layout entry by its truncated offset, stride and size. Offsets
+ * count from the start of the buffer, or from the first client array. */
+static int boz_match_vertex_arrays(const SceGxmVertexAttribute *attributes, const SceGxmVertexStream *streams, uint32_t count, unsigned base_location,
+                                   BozVertexArray *arrays) {
+  BozVertexArray base;
+  if (streams[0].stride == 0u || !boz_read_vertex_array(&boz_shader_attribs[base_location], &base)) {
+    return 0;
+  }
+  uintptr_t origin = base.buffer ? 0u : base.address;
+  unsigned location = base_location;
+  for (uint32_t i = 0u; i < count; ++i) {
+    if (streams[i].stride == 0u) {
+      /* A constant attribute: no array behind it. */
+      arrays[i].constant = 1;
+      continue;
+    }
+    int found = 0;
+    for (; location < BOZ_MAX_VERTEX_ATTRIBS && !found; ++location) {
+      BozVertexArray candidate;
+      if (boz_read_vertex_array(&boz_shader_attribs[location], &candidate) && (candidate.buffer == base.buffer || candidate.buffer == 0u) &&
+          candidate.stride == streams[i].stride && candidate.components == attributes[i].componentCount &&
+          (uint16_t)(candidate.address - origin) == attributes[i].offset) {
+        arrays[i] = candidate;
+        found = 1;
+      }
+    }
+    if (!found) {
+      return 0;
+    }
+  }
+  return arrays[0].buffer == base.buffer && arrays[0].address == base.address;
+}
+
+int boz_gl_separate_detached_attributes(SceGxmVertexAttribute *attributes, const SceGxmVertexStream *streams, uint32_t count,
+                                        BozVertexStreamFix *fixes) {
+  uint32_t offsets = 0u;
+  for (uint32_t i = 0u; i < count; ++i) {
+    offsets |= attributes[i].offset;
+  }
+  if (!boz_current_draw.active || offsets == 0u || count > BOZ_MAX_VERTEX_ATTRIBS) {
+    return 0;
+  }
+
+  BozVertexArray arrays[BOZ_MAX_VERTEX_ATTRIBS];
+  unsigned base_location = 0u;
+  while (base_location < BOZ_MAX_VERTEX_ATTRIBS && !boz_match_vertex_arrays(attributes, streams, count, base_location, arrays)) {
+    ++base_location;
+  }
+  if (base_location == BOZ_MAX_VERTEX_ATTRIBS) {
+    return -1;
+  }
+
+  int detached = 0;
+  size_t vertices = 0u;
+  for (uint32_t i = 0u; i < count; ++i) {
+    if (arrays[i].constant) {
+      continue;
+    }
+    if (arrays[i].buffer) {
+      /* The layout only keeps 16 bits of a buffer offset. */
+      if (arrays[i].address > UINT16_MAX) {
+        fixes[i].shift = arrays[i].address;
+        attributes[i].offset = 0u;
+        ++detached;
+      }
+      continue;
+    }
+    /* Client memory is part of the data vitaGL uploads only when it lies inside
+     * the first client array's vertex. It never is when the rest is a buffer. */
+    if (!arrays[0].buffer && arrays[i].address - arrays[0].address < arrays[0].stride) {
+      continue;
+    }
+    size_t first = 0u;
+    if (boz_current_draw.index_type) {
+      if (!vertices) {
+        vertices = boz_required_vertices_for_elements(boz_current_draw.count, boz_current_draw.index_type, boz_current_draw.indices);
+      }
+    } else {
+      first = boz_current_draw.first > 0 ? (size_t)boz_current_draw.first : 0u;
+      vertices = boz_current_draw.count > 0 ? (size_t)boz_current_draw.count : 0u;
+    }
+    size_t size = vertices * arrays[i].stride;
+    void *copy = size ? vgl_reserve_data_pool((uint32_t)size) : NULL;
+    if (!copy) {
+      continue;
+    }
+    memcpy(copy, (const unsigned char *)arrays[i].address + first * arrays[i].stride, size);
+    fixes[i].data = copy;
+    attributes[i].offset = 0u;
+    ++detached;
+  }
+  return detached;
+}
+
 static void boz_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
   int shader_fixed = 0;
   GLuint restore_array_buffer = boz_bound_array_buffer;
@@ -662,7 +835,11 @@ static void boz_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     required_vertices = (first > 0 ? (size_t)first : 0) + (size_t)count;
     shader_fixed = boz_replay_shader_fixed_attribs_for_draw(required_vertices);
   }
+  boz_current_draw = (BozDrawCall){.active = 1, .first = first, .count = count};
   glDrawArrays(mode, first, count);
+  boz_current_draw.active = 0;
+  BOZ_GL_PROFILE_ADD(draws, 1);
+  BOZ_GL_PROFILE_ADD(vertices, count);
   if (shader_fixed) {
     glBindBuffer(GL_ARRAY_BUFFER, restore_array_buffer);
   }
@@ -676,7 +853,11 @@ static void boz_glDrawElements(GLenum mode, GLsizei count, GLenum type, const GL
     shader_fixed = boz_replay_shader_fixed_attribs_for_draw(required_vertices);
   }
   boz_sync_element_array_buffer();
+  boz_current_draw = (BozDrawCall){.active = 1, .count = count, .index_type = type, .indices = indices};
   glDrawElements(mode, count, type, indices);
+  boz_current_draw.active = 0;
+  BOZ_GL_PROFILE_ADD(draws, 1);
+  BOZ_GL_PROFILE_ADD(vertices, count);
   if (shader_fixed) {
     glBindBuffer(GL_ARRAY_BUFFER, restore_array_buffer);
   }
@@ -696,6 +877,7 @@ static void boz_glTexImage2D(GLenum target, GLint level, GLint internalformat, G
     return;
   }
   glTexImage2D(target, level, internalformat, width, height, border, format, type, pixels);
+  BOZ_GL_PROFILE_ADD(texture_uploads, 1);
 }
 
 void boz_glGenerateMipmap(GLenum target) {

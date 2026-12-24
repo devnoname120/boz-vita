@@ -29,6 +29,7 @@ def test_zero_disables_every_presentation_smoothing_installer():
     assert """if (boz_s3e_smooth_fps_enabled()) {
     boz_menu_smoothing_install_runtime();
     boz_camera_interpolation_install_runtime();
+    boz_run_animation_fix_install_runtime();
   }""" in patches
     assert """if (boz_s3e_smooth_fps_enabled()) {
     boz_material_animation_smoothing_install_runtime();
@@ -36,6 +37,7 @@ def test_zero_disables_every_presentation_smoothing_installer():
     assert patches.count("boz_menu_smoothing_install_runtime();") == 1
     assert patches.count("boz_camera_interpolation_install_runtime();") == 1
     assert patches.count("boz_material_animation_smoothing_install_runtime();") == 1
+    assert patches.count("boz_run_animation_fix_install_runtime();") == 1
 
 
 def test_unrelated_runtime_fixes_remain_outside_the_smoothing_gate():

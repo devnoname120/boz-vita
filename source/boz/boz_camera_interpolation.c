@@ -1,6 +1,7 @@
 #include "boz/boz_camera_interpolation.h"
 
 #include "boz/boz_cheats.h"
+#include "boz/boz_dead_ops_profile.h"
 
 #include "marmalade/s3e_vita.h"
 
@@ -140,7 +141,7 @@
 #define BOZ_PRESENTATION_PHASE_COUNT 2u
 #define BOZ_MATERIAL_PRESENTATION_PHASE_COUNT 4u
 #define BOZ_MATERIAL_PRESENTATION_ALPHA_PHASE 1u
-#define BOZ_PRESENTATION_CONFIDENCE_REQUIRED 2u
+#define BOZ_PRESENTATION_CONFIDENCE_REQUIRED 3u
 #define BOZ_PRESENTATION_CONFIDENCE_MAX 4u
 #define BOZ_PRESENTATION_STALE_FRAMES 180u
 #define BOZ_PLAYER_MOTION_STATE_COUNT 16u
@@ -2545,7 +2546,12 @@ static void boz_track_changed(BozPresentationTrack *track) {
 
   uint8_t phase_mask = (uint8_t)(1u << track->phase);
   if (wrapped & phase_mask) {
-    if (track->confidence < BOZ_PRESENTATION_CONFIDENCE_MAX) {
+    /* At 60 Hz both phases share a frame about every 0.4 s. That frame matches
+     * any phase, so it proves nothing about a value that is still unconfirmed:
+     * counting it made the Dead Ops camera, which moves on every outer frame,
+     * interpolate for that single frame, freezing and then jumping. */
+    int ambiguous = (wrapped & (uint8_t)~phase_mask) != 0u;
+    if (track->confidence < BOZ_PRESENTATION_CONFIDENCE_MAX && (!ambiguous || track->confidence >= BOZ_PRESENTATION_CONFIDENCE_REQUIRED)) {
       track->confidence++;
     }
     return;
@@ -2972,6 +2978,34 @@ void boz_camera_interpolation_on_swap(void) {
   boz_clock1_wrapped_mask = 0u;
 }
 
+#ifdef BOZ_DEAD_OPS_PROFILE
+static void boz_trace_camera_presentation(void *identity, const float *raw, const float *presented) {
+  BozProfileCameraSample sample = {
+      .frame = boz_presentation_frame,
+      .transform = (uint32_t)(uintptr_t)identity,
+      .tick_serial = boz_current_fixed_tick_serial,
+      .phase_alpha = {boz_clock1_phase_alpha[0], boz_clock1_phase_alpha[1]},
+      .raw_position = {raw[9], raw[10], raw[11]},
+      .presented_position = {presented[9], presented[10], presented[11]},
+      .wrapped_mask = boz_clock1_wrapped_mask,
+      .alpha_valid_mask = boz_clock1_alpha_valid_mask,
+      .raw_basis = raw[0],
+      .presented_basis = presented[0],
+  };
+  const BozPresentationState *state =
+      presented != boz_active_camera_presented_view ? boz_presentation_state_for(identity, BOZ_PRESENTATION_KIND_CAMERA, 0u) : NULL;
+  if (state) {
+    sample.position_phase = state->position.phase;
+    sample.position_confidence = state->position.confidence;
+    sample.position_active = state->position.active;
+    sample.basis_phase = state->basis.phase;
+    sample.basis_confidence = state->basis.confidence;
+    sample.basis_active = state->basis.active;
+  }
+  boz_dead_ops_profile_camera(&sample);
+}
+#endif
+
 __attribute__((used, noinline)) static void boz_prepare_camera_presentation(void *camera, float *raw) {
   /* CIsCamera builds this pre-observer matrix entirely from its transform at
    * +0x34.  BOZ may use distinct CIsCamera components for world, first-person,
@@ -2996,6 +3030,9 @@ __attribute__((used, noinline)) static void boz_prepare_camera_presentation(void
                                         BOZ_PRESENTATION_KIND_CAMERA, 0u,
                                         raw);
   }
+#ifdef BOZ_DEAD_OPS_PROFILE
+  boz_trace_camera_presentation(presentation_identity, raw, presented);
+#endif
   if (active_camera_submission) {
     float raw_camera_world[12];
     float presented_camera_world[12];

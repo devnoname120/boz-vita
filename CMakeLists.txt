@@ -48,6 +48,10 @@ add_definitions(-D_GNU_SOURCE -D__POSIX_VISIBLE=999999)
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wl,-q -mfloat-abi=softfp -std=gnu11 -Wno-deprecated")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wl,-q -mfloat-abi=softfp -std=gnu++20 -Wno-write-strings -Wno-psabi")
+# boz_vertex_program_cache.c answers vitaGL's per-draw vertex program lookups and
+# corrects vertex arrays that vitaGL mistakes for interleaved ones.
+set(CMAKE_EXE_LINKER_FLAGS
+    "${CMAKE_EXE_LINKER_FLAGS} -Wl,--wrap=sceGxmShaderPatcherCreateVertexProgram -Wl,--wrap=sceGxmShaderPatcherForceUnregisterProgram -Wl,--wrap=sceGxmSetVertexStream")
 
 if(NOT CMAKE_C_FLAGS MATCHES "-mfloat-abi=softfp" OR NOT CMAKE_CXX_FLAGS MATCHES "-mfloat-abi=softfp")
   message(FATAL_ERROR "BOZ must be built with -mfloat-abi=softfp.")
@@ -119,10 +123,12 @@ set(BOZ_GAME_SOURCES
     source/boz/boz_multiplayer_crossplay.c
     source/boz/boz_multiplayer_lobby.c
     source/boz/boz_resource_overlay.c
+    source/boz/boz_run_animation_fix.c
     source/boz/boz_runtime.c
     source/boz/boz_s3e_host.c
     source/boz/boz_tweaks_guard.c
     source/boz/boz_zombie_limits.c
+    source/boz/boz_vertex_program_cache.c
     source/boz/pvrt-dec.cpp
     source/boz/native_symbols.c
     source/reimpl/egl.c
@@ -130,6 +136,12 @@ set(BOZ_GAME_SOURCES
     source/utils/glutil.c
     source/utils/utils.c
     lib/sha1/sha1.c)
+
+option(BOZ_DEAD_OPS_PROFILE "Log per-class frame time and object counts to dead_ops_profile_NN.csv" OFF)
+if(BOZ_DEAD_OPS_PROFILE)
+  list(APPEND BOZ_GAME_SOURCES source/boz/boz_dead_ops_profile.c)
+  add_definitions(-DBOZ_DEAD_OPS_PROFILE)
+endif()
 
 option(BOZ_MULTIPLAYER_TRACE "Record online joins and peer packets to multiplayer_trace.txt" OFF)
 if(BOZ_MULTIPLAYER_TRACE)

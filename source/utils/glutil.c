@@ -10,6 +10,7 @@
 #include "utils/glutil.h"
 
 #include "boz/boz_camera_interpolation.h"
+#include "boz/boz_dead_ops_profile.h"
 #include "boz/boz_msaa_config.h"
 #include "boz/boz_paths.h"
 #include "utils/dialog.h"
@@ -274,7 +275,9 @@ void gl_swap() {
     return;
   }
   boz_camera_interpolation_on_swap();
+  boz_dead_ops_profile_swap_begin();
   vglSwapBuffers(GL_FALSE);
+  boz_dead_ops_profile_swap_end();
 }
 
 int gl_is_initialized() { return gl_initialized; }

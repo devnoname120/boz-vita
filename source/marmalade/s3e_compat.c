@@ -369,6 +369,8 @@ static int s3e_vita_profile_screen_bucket(void) {
 #define BOZ_ENCODED_KEY_MAX 0x00ffffffu
 #define BOZ_KEY_REPEAT_DELAY_SNAPSHOTS 2u
 #define BOZ_KEY_REPEAT_INTERVAL_SNAPSHOTS 2u
+/* Holds the Dead Ops input object, or NULL in every other mode. */
+#define BOZ_DEAD_OPS_PLAYER_INPUT_GLOBAL_ADDR 0x4A462548u
 
 typedef struct {
   int used;
@@ -6560,7 +6562,17 @@ static uint32 keyboard_pending_edge_for_key(s3eKey key) {
   return key_pending_edge_state[key] & (S3E_KEY_STATE_PRESSED | S3E_KEY_STATE_RELEASED);
 }
 
+static int dead_ops_is_running(void) {
+  const uint32 *player_input = (const uint32 *)s3e_vita_runtime_addr(BOZ_DEAD_OPS_PLAYER_INPUT_GLOBAL_ADDR);
+  return player_input && *player_input;
+}
+
 static void apply_keyboard_repeat_edges(void) {
+  /* Dead Ops drops a bomb (R) or starts a boost (L) on every press it sees, so
+   * a repeat would spend several of them while the button is held. */
+  if (dead_ops_is_running()) {
+    return;
+  }
   for (int key = s3eKeyFirst + 1; key <= s3eKeyLast; key++) {
     if (!key_uses_android_repeat((s3eKey)key) || !(key_live_state[key] & S3E_KEY_STATE_DOWN) || !key_repeat_next_snapshot[key] ||
         keyboard_snapshot_count < key_repeat_next_snapshot[key]) {

@@ -5,11 +5,13 @@
 #include "boz/boz_cheats.h"
 #include "boz/boz_console_config.h"
 #include "boz/boz_dead_ops_perf.h"
+#include "boz/boz_dead_ops_profile.h"
 #include "boz/boz_gamma_config.h"
 #include "boz/boz_material_animation_smoothing.h"
 #include "boz/boz_menu_smoothing.h"
 #include "boz/boz_multiplayer_crossplay.h"
 #include "boz/boz_multiplayer_lobby.h"
+#include "boz/boz_run_animation_fix.h"
 #include "boz/boz_s3e_host.h"
 #include "boz/boz_zombie_limits.h"
 #include "marmalade/s3e_vita.h"
@@ -422,6 +424,7 @@ void boz_game_patches_install_runtime(void) {
   if (boz_s3e_smooth_fps_enabled()) {
     boz_menu_smoothing_install_runtime();
     boz_camera_interpolation_install_runtime();
+    boz_run_animation_fix_install_runtime();
   }
   /* Dead Ops CPU/draw optimization is independent of presentation smoothing. */
   boz_dead_ops_perf_install_runtime();
@@ -431,4 +434,5 @@ void boz_game_patches_install_runtime(void) {
   boz_zombie_limits_install_runtime();
   boz_cheats_install_runtime();
   boz_console_config_install_runtime();
+  boz_dead_ops_profile_install_runtime();
 }
