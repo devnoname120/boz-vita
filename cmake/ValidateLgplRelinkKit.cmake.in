@@ -26,7 +26,6 @@ foreach(path IN ITEMS
         "${KIT}/lgpl-libs/README.md"
         "${KIT}/lgpl-libs/vitagl/source/vitagl-source.zip"
         "${KIT}/lgpl-libs/vitagl/release/libvitaGL.a"
-        "${KIT}/system-stubs/libSceLiveAreaUtil_stub.a"
         "${KIT}/relink/relink.cmake"
         "${KIT}/README.md"
         "${KIT}/licenses/LGPL-3.0.txt"

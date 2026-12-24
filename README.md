@@ -8,8 +8,9 @@ its relocations and game-specific patches, resolves Marmalade, EGL, and OpenGL
 imports against Vita-native implementations, and enters the native game entry
 point.
 
-This repository contains no proprietary game assets. A legally obtained copy of
-the original game data is required. Activision, Treyarch, Call of Duty, and
+Apart from the LiveArea artwork under `extras/livearea/`, this repository
+contains no proprietary game assets. A legally obtained copy of the original
+game data is required. Activision, Treyarch, Call of Duty, and
 Black Ops are trademarks of their respective owners; this project is not
 affiliated with or endorsed by them.
 
@@ -22,7 +23,7 @@ The runtime includes:
   compatibility layers;
 - VitaGL rendering with a pinned upstream submodule and persistent shader cache;
 - physical Vita controls, touch translation, microphone-backed voice chat, and
-  generated LiveArea assets;
+  LiveArea assets;
 - configurable 60 Hz presentation smoothing, camera parameters, MSAA, display
   brightness, zombie limits, multiplayer identity, and compatibility fixes;
 - a compatible multiplayer service implementation under
@@ -73,7 +74,6 @@ ux0:data/boz/
 ├── cache/
 │   ├── assets/
 │   ├── gles1/
-│   ├── livearea-generated-assets/
 │   └── shaders/
 └── data/
 ```
@@ -106,28 +106,19 @@ set(BOZ_S3E_PATH "${DATA_PATH}boz.s3e" CACHE STRING "Path to compressed BOZ Marm
 set(BOZ_S3E_DEC_PATH "${DATA_PATH}boz.s3e.dec" CACHE STRING "Path to decompressed BOZ Marmalade image")
 ```
 
-## LiveArea Generation
+## LiveArea
 
-The VPK contains generic placeholder art. After
-`cache/gles1/frontend/frontend.group.bin` becomes available, a later launch can
-generate the LiveArea background and startup gate from the downloaded
-`blackopstitle_ipad` texture. Generated files are staged under
-`ux0:data/boz/cache/livearea-generated-assets/sce_sys/livearea/contents/`.
-The packaged `icon0.png` and `pic0.png` remain unchanged.
+The VPK packages the LiveArea art from `extras/livearea/`. The PNGs are built
+from the images in `extras/livearea/source/` with:
 
-On launch, the runtime reads the installed `content-rev` with
-`sceLiveAreaGetRevision()`. An installed revision equal to or newer than the
-generated revision is left untouched. Before regenerating, the runtime can reuse
-a complete staged cache whose template declares the current revision or a newer
-one. The packaged placeholder uses revision `1`; the current runtime generator
-uses revision `13`.
+```bash
+python3 extras/livearea/source/build.py preview.png
+```
 
-Image generation runs on a low-priority worker, and replacement is submitted
-asynchronously. The game continues without waiting or polling for completion.
-If replacement fails or the game exits first, complete staged assets are
-resubmitted on the next launch without regenerating them. No separate LiveArea
-version-marker file is used. If the source texture is not yet available,
-generation is deferred to a later launch.
+The script requires Pillow and NumPy, and the preview argument is optional. Bump
+`content-rev` in `extras/livearea/template.xml` whenever the art changes,
+otherwise the Vita keeps showing its cached copy. It must stay above `13`, the
+revision that older releases generated on the console.
 
 ## Configuration
 

@@ -117,7 +117,6 @@ set(BOZ_GAME_SOURCES
     source/boz/boz_game_patches.c
     source/boz/boz_gl.c
     source/boz/boz_imports.c
-    source/boz/boz_livearea.cpp
     source/boz/boz_menu_smoothing.c
     source/boz/boz_msaa_config.c
     source/boz/boz_multiplayer_crossplay.c
@@ -129,7 +128,6 @@ set(BOZ_GAME_SOURCES
     source/boz/boz_tweaks_guard.c
     source/boz/boz_zombie_limits.c
     source/boz/boz_vertex_program_cache.c
-    source/boz/pvrt-dec.cpp
     source/boz/native_symbols.c
     source/reimpl/egl.c
     source/utils/dialog.c
@@ -153,20 +151,6 @@ set(BOZ_APP_SOURCES ${MARMALADE_SOURCES} ${BOZ_GAME_SOURCES})
 
 add_library(boz_vita_objects OBJECT ${BOZ_APP_SOURCES})
 add_executable(${CMAKE_PROJECT_NAME} $<TARGET_OBJECTS:boz_vita_objects>)
-
-set(BOZ_LIVEAREA_BGAPP_STUB_DIR "${CMAKE_BINARY_DIR}/livearea-bgapp-stubs")
-set(BOZ_LIVEAREA_BGAPP_STUB "${BOZ_LIVEAREA_BGAPP_STUB_DIR}/libSceLiveAreaUtil_stub.a")
-add_custom_command(
-  OUTPUT ${BOZ_LIVEAREA_BGAPP_STUB}
-  COMMAND ${CMAKE_COMMAND} -E make_directory ${BOZ_LIVEAREA_BGAPP_STUB_DIR}
-  COMMAND ${VITA_LIBS_GEN} ${CMAKE_SOURCE_DIR}/cmake/SceLiveAreaUtilBgApp.yml ${BOZ_LIVEAREA_BGAPP_STUB_DIR}
-  COMMAND ${CMAKE_MAKE_PROGRAM} -C ${BOZ_LIVEAREA_BGAPP_STUB_DIR} libSceLiveAreaUtil_stub.a
-  DEPENDS ${CMAKE_SOURCE_DIR}/cmake/SceLiveAreaUtilBgApp.yml
-  VERBATIM)
-add_custom_target(boz_livearea_bgapp_stub DEPENDS ${BOZ_LIVEAREA_BGAPP_STUB})
-add_dependencies(${CMAKE_PROJECT_NAME} boz_livearea_bgapp_stub)
-
-target_compile_definitions(boz_vita_objects PUBLIC BOZ_TITLE_ID="${VITA_TITLEID}")
 
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES LINKER_LANGUAGE CXX)
 
@@ -212,8 +196,6 @@ target_link_libraries(
   SceGxm_stub
   ScePower_stub
   SceTouch_stub
-  SceLiveArea_stub
-  ${BOZ_LIVEAREA_BGAPP_STUB}
   SceVshBridge_stub)
 
 vita_create_self(eboot.bin ${CMAKE_PROJECT_NAME} UNSAFE NOASLR)
@@ -341,7 +323,6 @@ add_custom_target(
   WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
   DEPENDS boz_lgpl_app_object
           boz_vitagl_source_zip
-          boz_livearea_bgapp_stub
           "${BOZ_LGPL_WORK_DIR}/relink.cmake"
           "${BOZ_LGPL_WORK_DIR}/lgpl-libs-README.md"
           "${BOZ_LGPL_WORK_DIR}/README.md"

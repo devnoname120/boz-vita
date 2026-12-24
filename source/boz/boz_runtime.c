@@ -5,7 +5,6 @@
 #include "boz/boz_cotd_cast.h"
 #include "boz/boz_game_patches.h"
 #include "boz/boz_imports.h"
-#include "boz/boz_livearea.h"
 #include "boz/boz_paths.h"
 #include "boz/boz_s3e_host.h"
 #include "boz/boz_tweaks_guard.h"
@@ -73,7 +72,6 @@ static int boz_runtime_run(void) {
   if (boz_apk_prepare_data_files() < 0) {
     fatal_error("Could not import required BOZ assets from %s.", BOZ_APK_PATH);
   }
-  boz_livearea_generate_if_needed();
 
   const char *image_path = find_boz_image();
   if (!image_path) {

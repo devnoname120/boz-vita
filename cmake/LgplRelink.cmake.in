@@ -33,7 +33,6 @@ set(EBOOT "${OUT_DIR}/eboot.bin")
 set(SFO "${OUT_DIR}/boz_vita.vpk_param.sfo")
 set(VPK "${OUT_DIR}/boz_vita.vpk")
 set(PACKAGE_DIR "${KIT_ROOT}/package")
-set(LIVEAREA_BGAPP_STUB "${KIT_ROOT}/system-stubs/libSceLiveAreaUtil_stub.a")
 
 execute_process(COMMAND "${VITASDK}/bin/arm-vita-eabi-g++"
                 @BOZ_RELINK_LINK_FLAGS_CMAKE@
@@ -48,7 +47,7 @@ execute_process(COMMAND "${VITASDK}/bin/arm-vita-eabi-g++"
                 -lSceTouch_stub -lSceMotion_stub -lSceAppMgr_stub
                 -lSceAppUtil_stub -lSceAudio_stub -lSceAudioIn_stub -lSceCommonDialog_stub
                 -lSceDisplay_stub -lSceKernelDmacMgr_stub -lSceCtrl_stub -lSceGxm_stub
-                -lScePower_stub -lSceTouch_stub -lSceLiveArea_stub "${LIVEAREA_BGAPP_STUB}" -lSceVshBridge_stub
+                -lScePower_stub -lSceTouch_stub -lSceVshBridge_stub
                 -lSceMotion_stub -lSceAppMgr_stub -lSceAppUtil_stub -lSceAudio_stub
                 -lSceAudioIn_stub -lSceCommonDialog_stub -lSceDisplay_stub
                 -lSceKernelDmacMgr_stub -lSceCtrl_stub -lSceGxm_stub -lScePower_stub

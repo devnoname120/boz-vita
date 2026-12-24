@@ -6,7 +6,6 @@ file(MAKE_DIRECTORY
      "${KIT}/app"
      "${KIT}/lgpl-libs/vitagl/source"
      "${KIT}/lgpl-libs/vitagl/release"
-     "${KIT}/system-stubs"
      "${KIT}/relink"
      "${KIT}/package/sce_sys/livearea/contents"
      "${KIT}/licenses"
@@ -15,7 +14,6 @@ file(MAKE_DIRECTORY
 configure_file("@BOZ_LGPL_APP_OBJECT@" "${KIT}/app/boz_vita-app.o" COPYONLY)
 configure_file("@BOZ_VITAGL_SOURCE_ZIP@" "${KIT}/lgpl-libs/vitagl/source/vitagl-source.zip" COPYONLY)
 configure_file("@BOZ_VITAGL_ARCHIVE@" "${KIT}/lgpl-libs/vitagl/release/libvitaGL.a" COPYONLY)
-configure_file("@BOZ_LIVEAREA_BGAPP_STUB@" "${KIT}/system-stubs/libSceLiveAreaUtil_stub.a" COPYONLY)
 configure_file("@BOZ_LGPL_WORK_DIR@/relink.cmake" "${KIT}/relink/relink.cmake" COPYONLY)
 configure_file("@BOZ_LGPL_WORK_DIR@/lgpl-libs-README.md" "${KIT}/lgpl-libs/README.md" COPYONLY)
 configure_file("@BOZ_LGPL_WORK_DIR@/README.md" "${KIT}/README.md" COPYONLY)
