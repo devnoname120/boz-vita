@@ -256,6 +256,67 @@ ports `50117`, `50118`, and `50122` on the host and an offset set on the guest,
 producing `50217`, `50218`, and `50222`. The clients joined the same lobby,
 entered Kino, and exchanged direct reliable UDP.
 
+## iOS Interoperability
+
+iOS 1.3.5 (`com.activision.callofduty.blackopszombies`) uses the same Demonware
+hosts, title ID `18436`, protocol version `1.2.0`, matchmaking descriptor, join
+announcement, endpoint probe, reliable UDP framing, event-name hashes, and
+replicated property tables as Android 1.0.11. Stock iOS finds players through
+Apple Game Center (`MatchmakingSearchAndPublishMode=0`), so the two never met in
+the original service. Neither client reports its platform to the server.
+
+iOS was made IPv6-capable, which changed three encodings:
+
+| Data | Android and Vita | iOS |
+| --- | --- | --- |
+| Host address blob | 37 bytes: six `{u32 ip, u16 port}`, NAT type | 115 bytes: six `{u8 is_ipv4, u8 address[16], u16 port}`, NAT type |
+| Peer endpoint tags | 1 STUN IPv4, 2 IPv4, 3 Game Center | 1 STUN IPv4, 2 STUN IPv6, 3 IPv4, 4 IPv6, 5 Game Center |
+| Replicated vector length | four bytes | eight bytes written, four read (64-bit `size_t`) |
+
+The address blob breaks joining in both directions. Address record zero is the
+host's private address and record five its public address; readers use fixed
+offsets and ignore the size. A guest uses the private address only when its own
+public IP equals the host's.
+
+`boz_multiplayer_crossplay.c` therefore publishes a 115-byte blob containing the
+public address at both offsets (`0x1E` and `0x5F`). The private address overlaps
+at offset zero, so `multiplayer_same_wifi_guests` selects its format (iOS by
+default), and a copy
+follows the `BZV1` marker at `0x40` for updated Vita guests. Received iOS blobs
+are converted to the Android layout. Online, a tag 2 endpoint is sent as a tag 1
+pair with two equal halves, which every release parses, and tag 3 is read as
+IPv4. Vector lengths are corrected on receipt.
+
+iOS hosts have two defects that stop guests on the same network:
+
+- iOS learns its private address by connecting a UDP socket to
+  `dnsr4.sbcglobal.net` (Android uses the literal `99.99.99.99`). That name no
+  longer resolves, and an iPhone was seen publishing `127.0.0.1:50117`. Every
+  release uses port 50117 by default, so a guest then connects to itself.
+- An iOS host never probes the guest. Its announcement parser (`0x4A1D7FF4`)
+  expects `s3eInetPton` to return an address size of 4 for IPv4, but the iOS
+  implementation returns 16, so the guest's address is taken for IPv6.
+
+A host still answers probes from unknown addresses. When the published private
+address is unspecified or loopback, an updated Vita guest therefore sends its
+probe to each address of its local /24 (four per receive poll, nearest first) and
+adopts the one that answers from the published port. If another device on that
+network is also running an online game on the same port, it can answer first. A
+guest on another network depends on the iOS host's NAT accepting its probes.
+
+iOS guests also announce their IPv4 addresses with the bytes reversed, so a host
+cannot probe them first. The iOS defects can only be fixed in the iOS game: use
+an address literal for the lookup, compare the parsed size with 16 at
+`0x4A1D8050`, and swap the address before formatting it at `0x4A1D81D4` and
+`0x4A1D8240`.
+
+The iOS voice-chat event carries 52 bytes of addresses instead of 12. Android
+releases misread them and send voice greetings to an unrelated address, so the
+Vita consumes and ignores that event.
+
+Not covered: IPv6-only iOS peers, voice chat with iOS, and Wi-Fi mode, where
+discovery on Vita does not use standard Bonjour.
+
 ## Relevant IDA Names
 
 The database includes names and comments for the authentication ticket parser,

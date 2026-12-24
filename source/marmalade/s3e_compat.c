@@ -1,3 +1,5 @@
+#include "boz/boz_multiplayer_crossplay.h"
+#include "boz/boz_multiplayer_trace.h"
 #include "marmalade/s3e_vita.h"
 #include "marmalade/sound_record_compat.h"
 #include "boz/boz_menu_smoothing.h"
@@ -9263,6 +9265,7 @@ uint32 s3eInetNtohl(uint32 addr) { return ntohl(addr); }
 uint16 s3eInetNtohs(uint16 addr) { return ntohs(addr); }
 
 s3eResult s3eInetAton(s3eInetIPAddress *result, const char *addr) {
+  boz_multiplayer_trace("address text in %s", addr ? addr : "(null)");
   if (!result || !addr || inet_pton(AF_INET, addr, result) != 1) {
     socket_error = S3E_SOCKET_ERR_PARAM;
     return S3E_RESULT_ERROR;
@@ -9296,6 +9299,7 @@ const char *s3eInetToString(const s3eInetAddress *s, s3eBool port) {
   } else {
     snprintf(mut->m_String, sizeof(mut->m_String), "%s", addr);
   }
+  boz_multiplayer_trace("address text out %s", mut->m_String);
   return mut->m_String;
 }
 
@@ -9674,6 +9678,7 @@ s3e_ssize_t s3eSocketSend(s3eSocket *sock, const char *buf, s3e_size_t len, int 
     return -1;
   }
   int sent = socket_send_http10_copy(sock, buf, len);
+  boz_multiplayer_trace("tcp> size=%u result=%d", (unsigned)len, sent);
   if (sent < 0) {
     set_socket_error_from_sce_result(sent);
     return -1;
@@ -9697,6 +9702,7 @@ s3e_ssize_t s3eSocketRecv(s3eSocket *sock, char *buf, s3e_size_t len, int flags)
     set_socket_error_from_sce_result(got);
     return -1;
   } else if (got > 0) {
+    boz_multiplayer_trace("tcp< size=%d", got);
     socket_track_http_response(sock, buf, got);
   }
   return got;
@@ -9708,9 +9714,13 @@ s3e_ssize_t s3eSocketSendTo(s3eSocket *s, const char *buf, s3e_size_t len, int f
     socket_error = S3E_SOCKET_ERR_PARAM;
     return -1;
   }
+  if (boz_multiplayer_crossplay_redirect_probe(s->fd, buf, (uint32_t)len, to->m_IPAddress, to->m_Port)) {
+    return (s3e_ssize_t)len;
+  }
   SceNetSockaddrIn sin;
   unsigned int slen = fill_sce_sockaddr(to, &sin);
   int sent = sceNetSendto(s->fd, buf, len, SCE_NET_MSG_DONTWAIT, (const SceNetSockaddr *)&sin, slen);
+  boz_multiplayer_trace_datagram("udp>", to->m_IPAddress, to->m_Port, buf, (int)len, sent);
   if (sent < 0) {
     set_socket_error_from_sce_result(sent);
     return -1;
@@ -9724,14 +9734,20 @@ s3e_ssize_t s3eSocketRecvFrom(s3eSocket *s, char *buf, s3e_size_t len, int flags
     socket_error = S3E_SOCKET_ERR_PARAM;
     return -1;
   }
+  boz_multiplayer_crossplay_poll_host_search(s->fd);
   SceNetSockaddrIn sin;
   unsigned int slen = sizeof(sin);
   int got = sceNetRecvfrom(s->fd, buf, len, SCE_NET_MSG_DONTWAIT, (SceNetSockaddr *)&sin, &slen);
+  boz_multiplayer_trace_flush();
   if (got < 0) {
     set_socket_error_from_sce_result(got);
+    if (socket_error != S3E_SOCKET_ERR_WOULDBLOCK) {
+      boz_multiplayer_trace("udp< error=0x%08x", (unsigned)got);
+    }
     return -1;
   } else {
     fill_s3e_address_from_sce(from, &sin);
+    boz_multiplayer_trace_datagram("udp<", sin.sin_addr.s_addr, sin.sin_port, buf, got, got);
   }
   return got;
 }

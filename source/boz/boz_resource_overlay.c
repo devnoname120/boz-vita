@@ -22,6 +22,8 @@
 #define BOZ_MENU_SWF_COTD_CAST_COMPUTE_OFFSET 0x00089d0du
 #define BOZ_MENU_SWF_COTD_SELECTOR_MAIN_OFFSET 0x00089e4au
 #define BOZ_MENU_SWF_COTD_SELECTOR_TAIL_OFFSET 0x00089f56u
+#define BOZ_MENU_SWF_PLAY_ONLINE_COLOR_OFFSET 0x0006730cu
+#define BOZ_MENU_SWF_PLAY_ONLINE_HTML_COLOR_OFFSET 0x00067355u
 #define BOZ_MENU_SWF_COTD_SARAH_MATRIX_OFFSET 0x0006e502u
 #define BOZ_MENU_SWF_COTD_ROBERT_MATRIX_OFFSET 0x0006e51du
 #define BOZ_MENU_SWF_COTD_MICHAEL_MATRIX_OFFSET 0x0006e539u
@@ -195,6 +197,20 @@ static const BozMenuSwfPatchSpan boz_menu_swf_cotd_cast_patches[] = {
      boz_menu_swf_cotd_selector_tail_patch, sizeof(boz_menu_swf_cotd_selector_tail_original)},
 };
 
+/* The Android menu authored the "play ONLINE" label in #cccccc, which makes a
+ * working button look disabled. The iOS menu and its neighbours use white. */
+static const uint8_t boz_menu_swf_play_online_color_original[] = {0xcc, 0xcc, 0xcc, 0xff};
+static const uint8_t boz_menu_swf_play_online_color_patch[] = {0xff, 0xff, 0xff, 0xff};
+static const uint8_t boz_menu_swf_play_online_html_color_original[] = {'#', 'c', 'c', 'c', 'c', 'c', 'c'};
+static const uint8_t boz_menu_swf_play_online_html_color_patch[] = {'#', 'f', 'f', 'f', 'f', 'f', 'f'};
+
+static const BozMenuSwfPatchSpan boz_menu_swf_play_online_patches[] = {
+    {BOZ_MENU_SWF_PLAY_ONLINE_COLOR_OFFSET, boz_menu_swf_play_online_color_original,
+     boz_menu_swf_play_online_color_patch, sizeof(boz_menu_swf_play_online_color_patch)},
+    {BOZ_MENU_SWF_PLAY_ONLINE_HTML_COLOR_OFFSET, boz_menu_swf_play_online_html_color_original,
+     boz_menu_swf_play_online_html_color_patch, sizeof(boz_menu_swf_play_online_html_color_patch)},
+};
+
 _Static_assert(sizeof(boz_menu_swf_cotd_cast_compute_original) == sizeof(boz_menu_swf_cotd_cast_compute_patch),
                "COTD cast SWF compute patch must preserve layout");
 _Static_assert(sizeof(boz_menu_swf_cotd_switch_default_jump_original) ==
@@ -267,7 +283,7 @@ static int boz_file_basename_is(const char *source_name, const char *expected_na
   return strcasecmp(base, expected_name) == 0;
 }
 
-static void boz_patch_cotd_character_selector_swf(const S3eVitaFileReadEvent *event) {
+static void boz_apply_menu_swf_patches(const S3eVitaFileReadEvent *event, const BozMenuSwfPatchSpan *patches, size_t patch_count) {
   if (event->file_size != (int64)BOZ_MENU_SWF_SIZE || !boz_file_basename_is(event->source_name, BOZ_MENU_SWF_NAME)) {
     return;
   }
@@ -278,9 +294,8 @@ static void boz_patch_cotd_character_selector_swf(const S3eVitaFileReadEvent *ev
     return;
   }
 
-  const size_t patch_count = sizeof(boz_menu_swf_cotd_cast_patches) / sizeof(boz_menu_swf_cotd_cast_patches[0]);
   for (size_t i = 0; i < patch_count; i++) {
-    const BozMenuSwfPatchSpan *patch = &boz_menu_swf_cotd_cast_patches[i];
+    const BozMenuSwfPatchSpan *patch = &patches[i];
     uint64_t patch_start = patch->offset;
     uint64_t patch_end = patch_start + patch->size;
     if (range_end <= patch_start || range_start >= patch_end) {
@@ -299,7 +314,7 @@ static void boz_patch_cotd_character_selector_swf(const S3eVitaFileReadEvent *ev
   }
 
   for (size_t i = 0; i < patch_count; i++) {
-    const BozMenuSwfPatchSpan *patch = &boz_menu_swf_cotd_cast_patches[i];
+    const BozMenuSwfPatchSpan *patch = &patches[i];
     uint64_t patch_start = patch->offset;
     uint64_t patch_end = patch_start + patch->size;
     if (range_end <= patch_start || range_start >= patch_end) {
@@ -314,7 +329,15 @@ static void boz_patch_cotd_character_selector_swf(const S3eVitaFileReadEvent *ev
     uint8_t *target = (uint8_t *)event->buffer + buffer_offset;
     memcpy(target, patch->replacement + patch_offset, copy_size);
   }
+}
 
+static void boz_patch_cotd_character_selector_swf(const S3eVitaFileReadEvent *event) {
+  boz_apply_menu_swf_patches(event, boz_menu_swf_cotd_cast_patches, sizeof(boz_menu_swf_cotd_cast_patches) / sizeof(boz_menu_swf_cotd_cast_patches[0]));
+}
+
+static void boz_patch_play_online_label_swf(const S3eVitaFileReadEvent *event) {
+  boz_apply_menu_swf_patches(event, boz_menu_swf_play_online_patches,
+                             sizeof(boz_menu_swf_play_online_patches) / sizeof(boz_menu_swf_play_online_patches[0]));
 }
 
 static const BozTouchJoystickAtlasLayout *boz_touch_joystick_layout_for_size(int64 file_size) {
@@ -389,6 +412,7 @@ void boz_resource_overlay_after_file_read(const S3eVitaFileReadEvent *event) {
     return;
   }
 
+  boz_patch_play_online_label_swf(event);
   if (boz_cotd_original_cast_enabled()) {
     boz_patch_cotd_character_selector_swf(event);
   }

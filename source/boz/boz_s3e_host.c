@@ -6,6 +6,7 @@
 #include "boz/boz_cotd_cast.h"
 #include "boz/boz_gamma_config.h"
 #include "boz/boz_msaa_config.h"
+#include "boz/boz_multiplayer_crossplay.h"
 #include "boz/boz_multiplayer_lobby.h"
 #include "boz/boz_paths.h"
 #include "boz/boz_resource_overlay.h"
@@ -646,6 +647,8 @@ static void parse_control_config_line(char *line) {
     return;
   } else if (boz_multiplayer_lobby_parse_config_entry(key, value_text)) {
     return;
+  } else if (boz_multiplayer_crossplay_parse_config_entry(key, value_text)) {
+    return;
   } else if (boz_camera_config_parse_config_entry(key, value_text)) {
     return;
   } else if (boz_gamma_config_parse_config_entry(key, value_text)) {
@@ -690,6 +693,7 @@ void boz_s3e_load_control_config(void) {
   multiplayer_port_offset = 0;
   boz_cotd_cast_reset_config();
   boz_multiplayer_lobby_reset_config();
+  boz_multiplayer_crossplay_reset_config();
   boz_camera_config_reset_config();
   boz_gamma_config_reset_config();
   boz_msaa_config_reset_config();

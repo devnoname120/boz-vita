@@ -116,6 +116,7 @@ set(BOZ_GAME_SOURCES
     source/boz/boz_livearea.cpp
     source/boz/boz_menu_smoothing.c
     source/boz/boz_msaa_config.c
+    source/boz/boz_multiplayer_crossplay.c
     source/boz/boz_multiplayer_lobby.c
     source/boz/boz_resource_overlay.c
     source/boz/boz_runtime.c
@@ -129,6 +130,12 @@ set(BOZ_GAME_SOURCES
     source/utils/glutil.c
     source/utils/utils.c
     lib/sha1/sha1.c)
+
+option(BOZ_MULTIPLAYER_TRACE "Record online joins and peer packets to multiplayer_trace.txt" OFF)
+if(BOZ_MULTIPLAYER_TRACE)
+  list(APPEND BOZ_GAME_SOURCES source/boz/boz_multiplayer_trace.c)
+  add_definitions(-DBOZ_MULTIPLAYER_TRACE)
+endif()
 
 set(BOZ_APP_SOURCES ${MARMALADE_SOURCES} ${BOZ_GAME_SOURCES})
 

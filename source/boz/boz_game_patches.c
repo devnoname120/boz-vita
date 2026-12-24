@@ -8,6 +8,7 @@
 #include "boz/boz_gamma_config.h"
 #include "boz/boz_material_animation_smoothing.h"
 #include "boz/boz_menu_smoothing.h"
+#include "boz/boz_multiplayer_crossplay.h"
 #include "boz/boz_multiplayer_lobby.h"
 #include "boz/boz_s3e_host.h"
 #include "boz/boz_zombie_limits.h"
@@ -413,6 +414,7 @@ void boz_game_patches_install_runtime(void) {
   boz_y_sensitivity_install_runtime();
   boz_multiplayer_nickname_install_runtime();
   boz_multiplayer_lobby_install_runtime();
+  boz_multiplayer_crossplay_install_runtime();
   boz_gx_program_lookup_install_runtime();
   boz_dead_ops_stream_ring_fix_install_runtime();
   boz_camera_config_install_runtime();

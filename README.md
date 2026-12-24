@@ -180,6 +180,7 @@ or appended:
 | Setting | Accepted value and fallback |
 | --- | --- |
 | `multiplayer_port_offset` | Decimal integer from `0` through `10000`; defaults to `0`. |
+| `multiplayer_same_wifi_guests` | `ios` or `legacy`; defaults to `ios`. See [Multiplayer](#multiplayer). |
 | `devnoname120` | Exact value `1` enables developer-only settings. |
 | `infinite_health` | Integer boolean; defaults to `0`. |
 | `infinite_damage` | Integer boolean; defaults to `0`. |
@@ -313,6 +314,15 @@ compatibility implementation and requires no custom configuration entry.
 the generated game name. Names containing `noname` or `n0name` are also ignored
 case-insensitively unless `devnoname120=1` is present. The authenticated device
 identity and ticket user ID are unchanged.
+
+Online rooms are compatible with Android, earlier Vita releases, and the iOS
+1.3.5 release when it uses the same `multiplayer_server`. One case needs a
+choice: a guest behind the same router as a Vita host connects to the host's
+local address, and iOS stores that address differently. Vita hosts publish the
+iOS form by default, so Android and earlier Vita releases on the same network
+cannot join them. Add `multiplayer_same_wifi_guests=legacy` on the hosting Vita
+for the reverse. Guests on other networks and Vitas running this release work
+with either value.
 
 `multiplayer_solo_countdown_enabled=0` preserves the native requirement for at
 least two players. Setting it to `1` permits a one-player lobby to use the
