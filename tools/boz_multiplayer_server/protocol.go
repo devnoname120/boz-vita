@@ -363,6 +363,25 @@ const (
 	matchmakingVoteRoomHash uint32 = 0xe7f7ff9f
 )
 
+// Map hashes are HashString_Djb2Lowercase of the game's own map names.
+var mapNames = map[uint32]string{
+	0x7c998956:              "Kino",
+	0xef3be7a8:              "Ascension",
+	0x0ffc6b53:              "Nacht",
+	0x220c2a65:              "Call of the Dead",
+	0x082c6625:              "Dead Ops",
+	matchmakingVoteRoomHash: "map vote",
+	matchmakingAnyMapHash:   "any",
+}
+
+// mapName formats a map hash for the log, with its name when it is known.
+func mapName(hash uint32) string {
+	if name, known := mapNames[hash]; known {
+		return fmt.Sprintf("%08x(%s)", hash, name)
+	}
+	return fmt.Sprintf("%08x", hash)
+}
+
 func (d matchmakingDescriptor) maxPlayers() int {
 	if d.baseB < 2 || d.baseB > 4 {
 		return 4

@@ -117,9 +117,32 @@ func TestJoinLifecycleLogging(t *testing.T) {
 		"join failed joiner=0000000000000404",
 		"session removed session=0100000000000000",
 		"reason=explicit_delete",
+		"map=7c998956(Kino) mode=1",
+		"map=7c998956(Kino)->7c998956(Kino)",
 	} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("missing log %q in:\n%s", want, logs)
 		}
+	}
+}
+
+func TestMapNames(t *testing.T) {
+	for hash, name := range map[string]string{
+		"kino": "Kino", "ascension": "Ascension", "nacht": "Nacht", "callofthedead": "Call of the Dead",
+		"deadops": "Dead Ops", "vote_room": "map vote", "": "any",
+	} {
+		value := uint32(5381)
+		for _, character := range []byte(hash) {
+			value = value*33 + uint32(character)
+		}
+		if got := mapNames[value]; got != name {
+			t.Errorf("%q: got %q, want %q", hash, got, name)
+		}
+	}
+	if got := mapName(0x7c998956); got != "7c998956(Kino)" {
+		t.Errorf("known map: %q", got)
+	}
+	if got := mapName(0x73001167); got != "73001167" {
+		t.Errorf("unknown map: %q", got)
 	}
 }

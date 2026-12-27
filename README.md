@@ -310,9 +310,10 @@ Online rooms are compatible with Android, earlier Vita releases, and the iOS
 1.3.5 release when it uses the same `multiplayer_server`. One case needs a
 choice: a guest behind the same router as a Vita host connects to the host's
 local address, and iOS stores that address differently. Vita hosts publish the
-iOS form by default, so Android and earlier Vita releases on the same network
-cannot join them. Add `multiplayer_same_wifi_guests=legacy` on the hosting Vita
-for the reverse. Guests on other networks and Vitas running this release work
+iOS form by default. The bundled server converts it for each guest. With another
+server, Android and earlier Vita releases on the same network cannot join them
+unless you add `multiplayer_same_wifi_guests=legacy` on the hosting Vita, which
+excludes iOS instead. Guests on other networks and Vitas running this release work
 with either value.
 
 `multiplayer_solo_countdown_enabled=0` preserves the native requirement for at

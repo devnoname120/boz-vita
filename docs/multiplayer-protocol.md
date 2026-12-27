@@ -177,8 +177,9 @@ values, player ID, player name, and three more game values. Search results inser
 an eight-byte session-ID blob and one server field after the common address. A
 normal BOZ find request adds the selected map hash and mode after its result
 limit. The local server uses those fields to exclude rooms for another map or
-mode, rooms reporting a full roster, and the requester's own room; descriptor
-fields are otherwise preserved unchanged.
+mode, rooms reporting a full roster, and the requester's own room. It converts
+the common address for guests of another release (see "iOS Interoperability");
+other descriptor fields are preserved unchanged.
 
 The local server also removes sessions owned by a lobby connection when that
 connection closes, so an emulator crash does not leave an unjoinable room in
@@ -194,7 +195,8 @@ Joining uses messaging service `6`, task `14`, rather than another matchmaking
 task. The guest sends the host user ID and a blob containing its peer endpoint
 announcement. The service acknowledges the guest's task and sends outer lobby
 message type `2` to the host. Its payload starts with typed `uint32` push subtype
-`7`, followed by sender ID, sender name, recipient ID, and the unchanged blob.
+`7`, followed by sender ID, sender name, recipient ID, and the blob. The local
+server changes the blob only to correct reversed iOS addresses.
 `IwDemonware_onGlobalInstantMessage` parses the announcement and starts the direct
 peer connection.
 
@@ -313,6 +315,35 @@ an address literal for the lookup, compare the parsed size with 16 at
 The iOS voice-chat event carries 52 bytes of addresses instead of 12. Android
 releases misread them and send voice greetings to an unrelated address, so the
 Vita consumes and ignores that event.
+
+### Server translation
+
+Neither game reports its platform, so the local server learns it from the blob
+that a player publishes: 37 bytes is Android or an earlier Vita release, 115 is
+iOS, and 115 with `BZV1` is an updated Vita. It stores the original blob and
+converts it for each guest (`crossplay.go`):
+
+- A guest known to read the published format gets the blob unchanged.
+- A guest known to need the other format gets that format.
+- An unknown guest gets a blob with the public address at both offsets. The
+  private address keeps the host's format, with a `BZV1` copy for updated Vitas.
+  If the join fails and the guest shares the host's public address, the room is
+  offered once more with the private address in the other format.
+
+A reversed address in a join announcement is recognized by comparing it with the
+address of the sender's lobby connection. It is corrected before delivery, which
+also identifies the sender as iOS.
+
+The server also offers the rooms of a host last when at least two players failed
+to join it within 30 minutes, unless a later guest appeared to get in.
+
+### iOS game changes
+
+The server never sees peer traffic, so the remaining differences are fixed in the
+iOS game by `boz-ios` (`tools/patch_multiplayer.py`). Besides the address defects
+above, it sends four-byte vector lengths, sends IPv4 endpoints as a tag 1 pair,
+reads tag 2 as IPv4, does not send the voice-chat event, and ignores a received
+one. Peers running an older iOS build can still join and be joined.
 
 Not covered: IPv6-only iOS peers, voice chat with iOS, and Wi-Fi mode, where
 discovery on Vita does not use standard Bonjour.

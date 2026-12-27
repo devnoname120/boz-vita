@@ -23,11 +23,37 @@ const (
 	joinAttemptTTL          = 15 * time.Second
 	failedJoinCooldown      = 15 * time.Second
 	unreachableJoinFailures = 4
-	activeRepublishWindow   = 90 * time.Second
+	// Rooms of a host that this many players recently failed to join are
+	// offered after all others.
+	unreliableHostFailures = 2
+	unreliableHostTTL      = 30 * time.Minute
+	activeRepublishWindow  = 90 * time.Second
 )
 
 type principal struct {
-	userID uint64
+	userID        uint64
+	addressFormat addressFormat // learned; guarded by serverState.mu
+	guessedFormat addressFormat // after a failed join; guarded by serverState.mu
+	// Players that recently failed to join any room of this host. Hosts often
+	// reopen their room, so this outlives a session. Guarded by serverState.mu.
+	failedGuests map[uint64]time.Time
+}
+
+// isUnreliable reports whether several players recently failed to join this
+// host, for example because of its NAT.
+func (p *principal) isUnreliable(now time.Time) bool {
+	if p == nil {
+		return false
+	}
+	failures := 0
+	for userID, failedAt := range p.failedGuests {
+		if now.Sub(failedAt) > unreliableHostTTL {
+			delete(p.failedGuests, userID)
+			continue
+		}
+		failures++
+	}
+	return failures >= unreliableHostFailures
 }
 
 type identity struct {
@@ -70,6 +96,7 @@ type publishedSession struct {
 	failedJoiners      map[uint64]struct{}
 	joinCooldowns      map[uint64]time.Time
 	announcedJoiners   map[uint64]time.Time
+	formatRetries      map[uint64]time.Time
 	inferredInProgress bool
 }
 
@@ -345,6 +372,7 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
+	s.learnAddressFormatLocked(owner, descriptor.commonAddress)
 	s.releaseJoinerLocked(owner.userID, now, false, "published_session")
 	replaced := s.deleteSessionsOwnedByLocked(owner.principal, false, "superseded_by_publish")
 	deleted := s.deletedSessions[owner.principal]
@@ -395,8 +423,8 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 		serverLog.info("replaced %d stale session(s) for %s", replaced, owner.name())
 	}
 	if inferredInProgress {
-		serverLog.info("recognized active republish session=%x map=%08x players=%d/%d",
-			sessionID, descriptor.gameA, descriptor.reportedPlayers(), descriptor.maxPlayers())
+		serverLog.info("recognized active republish session=%x map=%s players=%d/%d",
+			sessionID, mapName(descriptor.gameA), descriptor.reportedPlayers(), descriptor.maxPlayers())
 	}
 	return sessionID, nil
 }
@@ -407,8 +435,8 @@ func (s *serverState) updateSession(owner *identity, sessionID []byte, descripto
 	defer s.mu.Unlock()
 	current := s.sessions[string(sessionID)]
 	if current == nil {
-		serverLog.info("session update ignored session=%x owner=%016x reason=not_found players=%d/%d state=%d map=%08x",
-			sessionID, owner.userID, descriptor.reportedPlayers(), descriptor.maxPlayers(), descriptor.gameE, descriptor.gameA)
+		serverLog.info("session update ignored session=%x owner=%016x reason=not_found players=%d/%d state=%d map=%s",
+			sessionID, owner.userID, descriptor.reportedPlayers(), descriptor.maxPlayers(), descriptor.gameE, mapName(descriptor.gameA))
 		return nil
 	}
 	if current.owner != owner.principal {
@@ -430,18 +458,21 @@ func (s *serverState) updateSession(owner *identity, sessionID []byte, descripto
 		s.confirmJoinAttemptsLocked(string(sessionID), oldPlayers, newPlayers)
 		current.failedJoiners = nil
 		current.joinCooldowns = nil
+		current.owner.failedGuests = nil
 	}
 	if addressChanged {
+		current.formatRetries = nil
 		current.failedJoiners = nil
 		current.joinCooldowns = nil
 	}
+	s.learnAddressFormatLocked(owner, descriptor.commonAddress)
 	current.descriptor = descriptor
 	if descriptor.playerID == owner.userID && descriptor.playerName != "" {
 		owner.setName(descriptor.playerName)
 	}
-	serverLog.info("session state changed session=%x owner=%016x players=%d->%d capacity=%d state=%d->%d map=%08x->%08x reservations=%d->%d address_changed=%t",
+	serverLog.info("session state changed session=%x owner=%016x players=%d->%d capacity=%d state=%d->%d map=%s->%s reservations=%d->%d address_changed=%t",
 		sessionID, owner.userID, oldPlayers, newPlayers, descriptor.maxPlayers(), oldState, descriptor.gameE,
-		oldMap, descriptor.gameA, reservedBefore, s.reservedSlotsLocked(string(sessionID), current), addressChanged)
+		mapName(oldMap), mapName(descriptor.gameA), reservedBefore, s.reservedSlotsLocked(string(sessionID), current), addressChanged)
 	return nil
 }
 
@@ -483,8 +514,8 @@ func (s *serverState) deleteSessionLocked(sessionID string, remember bool, reaso
 		if session.owner != nil {
 			hostID = session.owner.userID
 		}
-		serverLog.info("session removed session=%x host=%016x reason=%s map=%08x mode=%d state=%d players=%d/%d reservations=%d failed_joiners=%d remembered=%t",
-			session.sessionID, hostID, reason, session.descriptor.gameA, session.descriptor.mode(), session.descriptor.gameE,
+		serverLog.info("session removed session=%x host=%016x reason=%s map=%s mode=%d state=%d players=%d/%d reservations=%d failed_joiners=%d remembered=%t",
+			session.sessionID, hostID, reason, mapName(session.descriptor.gameA), session.descriptor.mode(), session.descriptor.gameE,
 			session.descriptor.reportedPlayers(), session.descriptor.maxPlayers(), s.reservedSlotsLocked(sessionID, session),
 			len(session.failedJoiners), remember)
 	}
@@ -573,6 +604,7 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 				owner:      session.owner,
 				descriptor: cloneDescriptor(session.descriptor),
 			}
+			result.descriptor.commonAddress = s.addressForGuestLocked(session, requester)
 			if requester != nil && (criteria.hasMapHash || criteria.hasMode) && session.descriptor.inProgress() {
 				inProgress = append(inProgress, result)
 			} else {
@@ -586,6 +618,9 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 		// game is the fallback only when no waiting room is available.
 		sessions = waiting
 	}
+	sort.SliceStable(sessions, func(i, j int) bool {
+		return !sessions[i].owner.isUnreliable(now) && sessions[j].owner.isUnreliable(now)
+	})
 	if limited && len(sessions) > limit {
 		sessions = sessions[:limit]
 	}
@@ -611,9 +646,9 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 				openSlots = 0
 			}
 		}
-		serverLog.info("matchmaking offer joiner=%016x name=%q source=%s session=%x host=%016x map=%08x mode=%d state=%d players=%d/%d reservations=%d open_slots=%d results=%d hidden=%s",
+		serverLog.info("matchmaking offer joiner=%016x name=%q source=%s session=%x host=%016x map=%s mode=%d state=%d players=%d/%d reservations=%d open_slots=%d results=%d hidden=%s",
 			requester.userID, requester.name(), requester.sourceAddress(), sessions[0].sessionID, hostID,
-			sessions[0].descriptor.gameA, sessions[0].descriptor.mode(), sessions[0].descriptor.gameE,
+			mapName(sessions[0].descriptor.gameA), sessions[0].descriptor.mode(), sessions[0].descriptor.gameE,
 			sessions[0].descriptor.reportedPlayers(), sessions[0].descriptor.maxPlayers(), reserved, openSlots,
 			len(sessions), formatReasonCounts(hiddenReasons))
 		serverLog.info("matchmaking offer descriptor joiner=%016x session=%x common_address=%x base_a=%d base_b=%d game_a=%08x game_b=%d player_id=%016x player_name=%q game_c=%d game_d=%08x game_e=%d",
@@ -622,8 +657,8 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 			sessions[0].descriptor.gameB, sessions[0].descriptor.playerID, sessions[0].descriptor.playerName,
 			sessions[0].descriptor.gameC, sessions[0].descriptor.gameD, sessions[0].descriptor.gameE)
 	} else if requester != nil && (criteria.hasMapHash || criteria.hasMode) {
-		serverLog.info("matchmaking offer joiner=%016x name=%q source=%s result=none map=%08x mode=%d candidates=%d hidden=%s",
-			requester.userID, requester.name(), requester.sourceAddress(), criteria.mapHash, criteria.mode,
+		serverLog.info("matchmaking offer joiner=%016x name=%q source=%s result=none map=%s mode=%d candidates=%d hidden=%s",
+			requester.userID, requester.name(), requester.sourceAddress(), mapName(criteria.mapHash), criteria.mode,
 			len(s.sessionOrder), formatReasonCounts(hiddenReasons))
 	}
 	fixtureClones := s.fixtureClones
@@ -766,6 +801,9 @@ func (s *serverState) sweepJoinAttemptsLocked(now time.Time) {
 			var hostID uint64
 			if session.owner != nil {
 				hostID = session.owner.userID
+				// The guest neither searched again nor disconnected, so it
+				// most likely joined. Hosts do not always report that.
+				session.owner.failedGuests = nil
 			}
 			serverLog.info("join reservation expired joiner=%016x session=%x host=%016x reservation_kind=announcement age_ms=%d players=%d/%d",
 				userID, session.sessionID, hostID, now.Sub(announcedAt).Milliseconds(),
@@ -811,6 +849,15 @@ func (s *serverState) recordFailedJoinLocked(sessionID string, userID uint64, no
 	}
 	if session.failedJoiners == nil {
 		session.failedJoiners = make(map[uint64]struct{})
+	}
+	if s.retryOtherFormatLocked(session, userID, now) {
+		return false
+	}
+	if session.owner != nil {
+		if session.owner.failedGuests == nil {
+			session.owner.failedGuests = make(map[uint64]time.Time)
+		}
+		session.owner.failedGuests[userID] = now
 	}
 	_, alreadyRecorded := session.failedJoiners[userID]
 	session.failedJoiners[userID] = struct{}{}
@@ -1069,6 +1116,16 @@ func (s *serverState) routeGlobalMessage(sender *identity, recipientID uint64, m
 	}
 	s.mu.RUnlock()
 	peerAnnouncement := isPeerJoinAnnouncement(message)
+	if corrected, changed := correctJoinAnnouncement(message, sender.sourceAddress()); changed {
+		serverLog.info("peer announcement corrected sender=%016x name=%q original=%q corrected=%q",
+			sender.userID, sender.name(), message, corrected)
+		message = corrected
+		s.mu.Lock()
+		if sender.principal != nil && sender.principal.addressFormat == addressFormatUnknown {
+			sender.principal.addressFormat = addressFormatIOS
+		}
+		s.mu.Unlock()
+	}
 	if registration == nil {
 		if peerAnnouncement {
 			serverLog.info("peer announcement sender=%016x name=%q source=%s recipient=%016x session=%x session_match=%s delivered=false reason=recipient_offline payload=%x",
@@ -1521,8 +1578,8 @@ func (s *tcpServer) handleLobby(value *identity, connection *lobbyConnection, pa
 		if !ok {
 			published = descriptor
 		}
-		serverLog.info("published tx=%d user=%016x name=%q session=%x map=%08x mode=%d state=%d players=%d/%d ingame=%t",
-			transactionID, value.userID, published.playerName, sessionID, published.gameA, published.mode(), published.gameE,
+		serverLog.info("published tx=%d user=%016x name=%q session=%x map=%s mode=%d state=%d players=%d/%d ingame=%t",
+			transactionID, value.userID, published.playerName, sessionID, mapName(published.gameA), published.mode(), published.gameE,
 			published.reportedPlayers(), published.maxPlayers(), published.inProgress())
 		serverLog.info("session descriptor published tx=%d owner=%016x name=%q source=%s session=%x common_address=%x base_a=%d base_b=%d game_a=%08x game_b=%d player_id=%016x player_name=%q game_c=%d game_d=%08x game_e=%d",
 			transactionID, value.userID, value.name(), value.sourceAddress(), sessionID, published.commonAddress, published.baseA,
@@ -1543,9 +1600,9 @@ func (s *tcpServer) handleLobby(value *identity, connection *lobbyConnection, pa
 		if err := s.state.updateSession(value, sessionID, descriptor); err != nil {
 			return err
 		}
-		serverLog.info("session update tx=%d owner=%016x session=%x players=%d/%d state=%d map=%08x",
+		serverLog.info("session update tx=%d owner=%016x session=%x players=%d/%d state=%d map=%s",
 			transactionID, value.userID, sessionID, descriptor.reportedPlayers(), descriptor.maxPlayers(),
-			descriptor.gameE, descriptor.gameA)
+			descriptor.gameE, mapName(descriptor.gameA))
 		serverLog.info("session descriptor update tx=%d owner=%016x name=%q source=%s session=%x common_address=%x base_a=%d base_b=%d game_a=%08x game_b=%d player_id=%016x player_name=%q game_c=%d game_d=%08x game_e=%d",
 			transactionID, value.userID, value.name(), value.sourceAddress(), sessionID, descriptor.commonAddress, descriptor.baseA,
 			descriptor.baseB, descriptor.gameA, descriptor.gameB, descriptor.playerID, descriptor.playerName,
@@ -1580,8 +1637,8 @@ func (s *tcpServer) handleLobby(value *identity, connection *lobbyConnection, pa
 		}
 		total := uint32(len(results))
 		if criteria.hasMapHash || criteria.hasMode {
-			serverLog.info("find tx=%d requester=%016x name=%q returned=%d active=%d map=%08x mode=%d",
-				transactionID, value.userID, value.name(), len(results), active, criteria.mapHash, criteria.mode)
+			serverLog.info("find tx=%d requester=%016x name=%q returned=%d active=%d map=%s mode=%d",
+				transactionID, value.userID, value.name(), len(results), active, mapName(criteria.mapHash), criteria.mode)
 		} else {
 			serverLog.info("find tx=%d requester=%016x name=%q returned=%d active=%d",
 				transactionID, value.userID, value.name(), len(results), active)
