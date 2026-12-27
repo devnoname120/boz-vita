@@ -213,7 +213,11 @@ func (h hostAddress) sharesNetwork(source string) bool {
 // reports it, but the rooms that it publishes show it.
 func (s *serverState) learnAddressFormatLocked(owner *identity, blob []byte) {
 	host, ok := parseHostAddress(blob)
-	if !ok || owner.principal == nil || owner.principal.addressFormat == host.publisher {
+	if !ok || owner.principal == nil {
+		return
+	}
+	owner.principal.published = &host
+	if owner.principal.addressFormat == host.publisher {
 		return
 	}
 	owner.principal.addressFormat = host.publisher

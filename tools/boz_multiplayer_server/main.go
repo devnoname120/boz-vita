@@ -219,6 +219,7 @@ func run(value options) error {
 	var tcp *tcpServer
 	if plan.authLobby {
 		state := newServerState(value.fixtureClones, fixture)
+		udp.onBinding = state.noteSTUNBinding
 		tcp, err = newTCPServer(value.bindHost, value.tcpPort, state)
 		if err != nil {
 			udp.close()

@@ -37,6 +37,8 @@ type principal struct {
 	// Players that recently failed to join any room of this host. Hosts often
 	// reopen their room, so this outlives a session. Guarded by serverState.mu.
 	failedGuests map[uint64]time.Time
+	// Addresses of the last room; guarded by serverState.mu.
+	published *hostAddress
 }
 
 // isUnreliable reports whether several players recently failed to join this
@@ -198,6 +200,7 @@ type serverState struct {
 	nextConnectionID  uint64
 	nextSessionID     uint64
 	nextTransactionID uint64
+	stunBindings      map[string][]stunBinding
 	fixtureClones     int
 	fixturePeer       *fixturePeer
 	fixtureUserID     uint64
@@ -211,6 +214,7 @@ func newServerState(fixtureClones int, fixture *fixturePeer) *serverState {
 		matchmakingOffers: make(map[uint64]matchmakingOffer),
 		deletedSessions:   make(map[*principal]*deletedSession),
 		lobbyConnections:  make(map[uint64]*lobbyRegistration),
+		stunBindings:      make(map[string][]stunBinding),
 		nextUserID:        1,
 		nextConnectionID:  1,
 		nextSessionID:     1,
@@ -625,8 +629,9 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 		sessions = sessions[:limit]
 	}
 	if requester != nil && (criteria.hasMapHash || criteria.hasMode) && len(sessions) != 0 {
-		// BOZ always attempts the first room in a matchmaking response. A
-		// subsequent typed search therefore means that offer did not join.
+		// BOZ attempts the room that inResponseOrder puts last, which is the
+		// best one. A subsequent typed search therefore means that offer did
+		// not join, unless the player announced a join to another room.
 		offeredSessionID := string(sessions[0].sessionID)
 		s.matchmakingOffers[requester.userID] = matchmakingOffer{
 			sessionID: offeredSessionID,
@@ -678,6 +683,17 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 		}
 	}
 	return sessions
+}
+
+// inResponseOrder arranges rooms, best first, for a matchmaking response. All
+// releases swap the first and last room, shuffle the others, and then attempt
+// only the first one, so the best room goes last.
+func inResponseOrder(sessions []*publishedSession) []*publishedSession {
+	result := make([]*publishedSession, len(sessions))
+	for index, session := range sessions {
+		result[len(sessions)-1-index] = session
+	}
+	return result
 }
 
 func (s *serverState) reservedSlotsLocked(sessionID string, session *publishedSession) int {
@@ -1008,6 +1024,10 @@ func (s *serverState) recordJoinAttempt(sessionID string, requester *identity) {
 			requester.userID, requester.name(), requester.sourceAddress(), sessionID)
 		return
 	}
+	if offer, offered := s.matchmakingOffers[requester.userID]; offered && offer.sessionID != sessionID {
+		// The player chose another room, so a failure is not the offered one's.
+		delete(s.matchmakingOffers, requester.userID)
+	}
 	now := s.now()
 	s.sweepJoinAttemptsLocked(now)
 	if _, announced := session.announcedJoiners[requester.userID]; announced {
@@ -1125,6 +1145,22 @@ func (s *serverState) routeGlobalMessage(sender *identity, recipientID uint64, m
 			sender.principal.addressFormat = addressFormatIOS
 		}
 		s.mu.Unlock()
+	}
+	if peerAnnouncement {
+		s.mu.RLock()
+		var host hostAddress
+		if session := s.sessions[sessionID]; session != nil {
+			host, _ = parseHostAddress(session.descriptor.commonAddress)
+		}
+		completed, changed := s.completeJoinAnnouncementLocked(sender, host, message)
+		s.mu.RUnlock()
+		if changed {
+			serverLog.info("peer announcement completed sender=%016x name=%q completed=%q",
+				sender.userID, sender.name(), completed)
+			message = completed
+		} else if blankJoinAnnouncementPattern.Match(message) {
+			serverLog.info("peer announcement left blank sender=%016x name=%q", sender.userID, sender.name())
+		}
 	}
 	if registration == nil {
 		if peerAnnouncement {
@@ -1624,6 +1660,9 @@ func (s *tcpServer) handleLobby(value *identity, connection *lobbyConnection, pa
 			return err
 		}
 		sessions := s.state.findSessionsFor(value, criteria)
+		if criteria.hasMapHash || criteria.hasMode {
+			sessions = inResponseOrder(sessions)
+		}
 		results := make([][]byte, 0, len(sessions))
 		for _, session := range sessions {
 			result := session.descriptor.writeSearchResult(&byteWriter{}, session.sessionID, 0).bytes()
@@ -1764,6 +1803,7 @@ type udpControlServer struct {
 	localEndpoints []*stunEndpoint
 	endpointByID   map[stunEndpointID]*stunEndpoint
 	control        *stunControlPeer
+	onBinding      func(*net.UDPAddr) // set before serving
 	closeOnce      sync.Once
 }
 
@@ -1997,6 +2037,9 @@ func (s *udpControlServer) handleSTUN(requestEndpoint *stunEndpoint, request []b
 	bodySize := int(binary.BigEndian.Uint16(request[2:4]))
 	if messageType != 1 || bodySize > len(request)-20 {
 		return
+	}
+	if s.onBinding != nil {
+		s.onBinding(clientAddress)
 	}
 	transactionID := request[4:20]
 	changeIP, changePort := stunChangeRequest(request[:20+bodySize])

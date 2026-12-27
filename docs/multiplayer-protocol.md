@@ -208,6 +208,13 @@ capacity. This lets the client try another compatible room, or publish its own
 room when no candidate remains, instead of repeatedly selecting one unreachable
 or effectively full host.
 
+The client (`0x4A018F04`; iOS `0x4A1DA088`) keeps at most 50 search results, swaps
+the first and last one, and shuffles those in between. It then attempts only the
+first room of that order, without comparing them, for two seconds, and searches
+again until eight seconds have passed. The local server therefore returns the
+best room last. Clients that choose differently still get every room, and a
+failed join counts against the room named in the announcement.
+
 The announcement is ASCII:
 
 ```text
@@ -333,6 +340,13 @@ converts it for each guest (`crossplay.go`):
 A reversed address in a join announcement is recognized by comparing it with the
 address of the sender's lobby connection. It is corrected before delivery, which
 also identifies the sender as iOS.
+
+Android 1.0.11 announces a join without any address (`C#?0`). Every host ignores
+such an announcement, so it never probes the guest, and the join only works when
+the host's NAT accepts unknown peers. The server completes it (`announcement.go`)
+with the address that the guest's game socket last used for STUN, and with the
+private address of the guest's last room. When several players share a network,
+or a guest on the host's network has no known private address, it stays blank.
 
 The server also offers the rooms of a host last when at least two players failed
 to join it within 30 minutes, unless a later guest appeared to get in.
