@@ -9302,6 +9302,13 @@ const char *s3eInetToString(const s3eInetAddress *s, s3eBool port) {
   if (!s) {
     return "";
   }
+#ifdef BOZ_ANDROID_PEER_TEST
+  /* The Android library formats only addresses whose type is set. The game
+   * leaves it unset in its join announcements. */
+  if ((s->m_Type & S3E_SOCKET_ADDR_ANYIP) == 0) {
+    return "";
+  }
+#endif
   s3eInetAddress *mut = (s3eInetAddress *)s;
   char addr[64] = "";
   struct in_addr in = {.s_addr = s->m_IPAddress};

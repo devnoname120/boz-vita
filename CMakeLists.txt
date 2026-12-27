@@ -147,6 +147,13 @@ if(BOZ_MULTIPLAYER_TRACE)
   add_definitions(-DBOZ_MULTIPLAYER_TRACE)
 endif()
 
+# For crossplay tests: Android 1.0.11 has none of the port's crossplay patches,
+# announces joins without its addresses, and keeps voice chat off.
+option(BOZ_ANDROID_PEER_TEST "Behave like the Android release in online rooms" OFF)
+if(BOZ_ANDROID_PEER_TEST)
+  add_definitions(-DBOZ_ANDROID_PEER_TEST)
+endif()
+
 set(BOZ_APP_SOURCES ${MARMALADE_SOURCES} ${BOZ_GAME_SOURCES})
 
 add_library(boz_vita_objects OBJECT ${BOZ_APP_SOURCES})

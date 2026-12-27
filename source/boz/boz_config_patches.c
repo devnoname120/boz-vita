@@ -66,7 +66,9 @@ void boz_config_patches_apply_embedded(char *config_text, void *user) {
   (void)user;
   patch_embedded_config_key_hash_to_digit(config_text, BOZ_CONFIG_DISABLE_STORE_POINTS_HASH, '0');
   patch_embedded_config_key_hash_to_digit(config_text, BOZ_CONFIG_DISABLE_FRONTEND_STORE_HASH, '0');
+#ifndef BOZ_ANDROID_PEER_TEST
   patch_embedded_config_key_hash_to_digit(config_text, BOZ_CONFIG_VOICE_CHAT_ENABLED_HASH, '1');
+#endif
 }
 
 int boz_config_patches_is_disabled_hash(uint32_t hash) {

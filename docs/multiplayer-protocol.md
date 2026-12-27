@@ -325,15 +325,17 @@ Vita consumes and ignores that event.
 
 ### Server translation
 
-Neither game reports its platform, so the local server learns it from the blob
-that a player publishes: 37 bytes is Android or an earlier Vita release, 115 is
+Neither game reports its platform directly, so the local server learns it from the
+blob that a player publishes: 37 bytes is Android or an earlier Vita release, 115 is
 iOS, and 115 with `BZV1` is an updated Vita. It stores the original blob and
 converts it for each guest (`crossplay.go`):
 
 - A guest known to read the published format gets the blob unchanged.
 - A guest known to need the other format gets that format.
 - An unknown guest gets a blob with the public address at both offsets. The
-  private address keeps the host's format, with a `BZV1` copy for updated Vitas.
+  private address uses the format that the guest's login report suggests, or the
+  host's format, with a `BZV1` copy for updated Vitas. The report (event-log type
+  2) is 196 bytes plus 12 per entry, but 228 plus 12 per entry on 64-bit iOS.
   If the join fails and the guest shares the host's public address, the room is
   offered once more with the private address in the other format.
 
@@ -350,6 +352,15 @@ or a guest on the host's network has no known private address, it stays blank.
 
 The server also offers the rooms of a host last when at least two players failed
 to join it within 30 minutes, unless a later guest appeared to get in.
+
+### Dead Ops Arcade pickups
+
+One peer announces that a player picked up an item (`SUBJECT_PICKED_UP`). In
+Android 1.0.11 (`0x4A1510E8`) every peer announces its own player, and the host
+ignores the other players. In iOS 1.3.5 (`0x4A085674`) only the host announces, for
+every player. Nobody therefore announces the pickups of an iOS guest in an Android
+or Vita game. The Vita port lets the host announce every player, and `boz-ios` lets
+a guest announce its own player. Only the first announcement has an effect.
 
 ### iOS game changes
 

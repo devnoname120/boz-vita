@@ -74,3 +74,14 @@ def test_inferred_player_transform_is_proven_before_any_matrix_update():
         "boz_validated_player_transform(controller)"
     ) < motion_sample.index("BOZ_TRANSFORM_OWNER_ENTITY_OFFSET")
     assert "BOZ_PLAYER_CONTROLLED_TRANSFORM_OFFSET" not in motion_sample
+
+
+def test_dead_ops_host_announces_pickups_for_every_player():
+    source = (ROOT / "source/boz/boz_game_patches.c").read_text(
+        encoding="utf-8"
+    )
+
+    assert "#define BOZ_DEAD_OPS_PICKUP_HOST_CHECK_ADDR 0x4A15113Au" in source
+    assert "static const uint16_t expected = 0xd043u" in source
+    assert "static const uint16_t replacement = 0xbf00u" in source
+    assert "  boz_dead_ops_host_pickups_install_runtime();" in source

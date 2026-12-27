@@ -35,6 +35,7 @@
 #define BOZ_GX_PROGRAM_CACHE_GLOBAL_ADDR 0x4A4A2600u
 #define BOZ_RESOURCE_STREAM_RING_WRAP_PRIMARY_ADDR 0x4A0D2922u
 #define BOZ_RESOURCE_STREAM_RING_WRAP_COLLISION_ADDR 0x4A0D293Eu
+#define BOZ_DEAD_OPS_PICKUP_HOST_CHECK_ADDR 0x4A15113Au
 
 #define BOZ_GX_VERTEX_SHADER 0x8B31u
 #define BOZ_GX_FRAGMENT_SHADER 0x8B30u
@@ -245,6 +246,32 @@ static void boz_dead_ops_stream_ring_fix_install_runtime(void) {
   kuKernelFlushCaches((void *)collision, sizeof(replacement));
 }
 
+/* When a player touches a Dead Ops item, one device has to announce it. In
+ * Android 1.0.11 each device announces its own player and the host skips the
+ * others. On iOS only the host announces, for every player. An iOS guest could
+ * therefore never collect anything from a Vita host. Let the host announce
+ * every player here too. The first announcement removes the item, so a second
+ * one from an Android or Vita guest has no effect. */
+static void boz_dead_ops_host_pickups_install_runtime(void) {
+  uintptr_t target = s3e_vita_runtime_addr(BOZ_DEAD_OPS_PICKUP_HOST_CHECK_ADDR);
+  if (!target) {
+    return;
+  }
+
+  static const uint16_t expected = 0xd043u;    /* BEQ past the host check */
+  static const uint16_t replacement = 0xbf00u; /* NOP */
+  uint16_t instruction = 0u;
+  memcpy(&instruction, (const void *)target, sizeof(instruction));
+  if (instruction != expected) {
+    return;
+  }
+
+  int result = kuKernelCpuUnrestrictedMemcpy((void *)target, &replacement, sizeof(replacement));
+  if (result >= 0) {
+    kuKernelFlushCaches((void *)target, sizeof(replacement));
+  }
+}
+
 static int boz_gx_program_cache_find(void *cache, uint32_t key, uint32_t *program_out, void **program_meta_out, uint32_t *index_out) {
   if (!cache) {
     return 0;
@@ -416,9 +443,12 @@ void boz_game_patches_install_runtime(void) {
   boz_y_sensitivity_install_runtime();
   boz_multiplayer_nickname_install_runtime();
   boz_multiplayer_lobby_install_runtime();
+#ifndef BOZ_ANDROID_PEER_TEST
   boz_multiplayer_crossplay_install_runtime();
+#endif
   boz_gx_program_lookup_install_runtime();
   boz_dead_ops_stream_ring_fix_install_runtime();
+  boz_dead_ops_host_pickups_install_runtime();
   boz_camera_config_install_runtime();
   boz_gamma_config_install_runtime();
   if (boz_s3e_smooth_fps_enabled()) {

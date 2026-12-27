@@ -33,7 +33,7 @@ const (
 type principal struct {
 	userID        uint64
 	addressFormat addressFormat // learned; guarded by serverState.mu
-	guessedFormat addressFormat // after a failed join; guarded by serverState.mu
+	guessedFormat addressFormat // from the login report or a failed join; guarded by serverState.mu
 	// Players that recently failed to join any room of this host. Hosts often
 	// reopen their room, so this outlives a session. Guarded by serverState.mu.
 	failedGuests map[uint64]time.Time
@@ -1588,6 +1588,7 @@ func (s *tcpServer) handleLobby(value *identity, connection *lobbyConnection, pa
 		serverLog.debugf("event log type=%d bytes=%d", eventType, len(event))
 		serverLog.info("event log user=%016x name=%q source=%s type=%d bytes=%d payload=%x",
 			value.userID, value.name(), value.sourceAddress(), eventType, len(event), event)
+		s.state.guessAddressFormat(value, eventType, len(event))
 		return connection.send(taskReply(transactionID, nil, nil, 0))
 	}
 	if service != matchmakingService {
