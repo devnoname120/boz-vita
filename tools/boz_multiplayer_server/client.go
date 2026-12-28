@@ -108,3 +108,17 @@ func (s *serverState) recordLoginReport(player *identity, eventType uint32, size
 	serverLog.info("address format guessed user=%016x name=%q format=%s reason=login_report",
 		player.userID, player.name(), format)
 }
+
+// canLoadMap reports whether a player can join a room of a map. A map vote
+// searches for any map, and mods of the Android release host maps that other
+// games cannot load. Vita revision 1 joins them anyway; later ones skip them.
+func (c clientVersion) canLoadMap(hash uint32) bool {
+	if c != (clientVersion{clientPlatformVita, 1}) {
+		return true
+	}
+	switch hash {
+	case 0x7c998956, 0xef3be7a8, 0x220c2a65, 0x082c6625, matchmakingVoteRoomHash:
+		return true // Kino, Ascension, Call of the Dead, Dead Ops
+	}
+	return false
+}

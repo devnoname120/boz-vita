@@ -733,6 +733,9 @@ func (s *serverState) sessionVisibleToLocked(
 		session.descriptor.gameA != criteria.mapHash && session.descriptor.gameD != criteria.mapHash {
 		return false, "map_mismatch"
 	}
+	if requester.principal != nil && !requester.principal.client.canLoadMap(session.descriptor.gameA) {
+		return false, "map_not_installed"
+	}
 	if criteria.hasMode && session.descriptor.mode() != criteria.mode&matchmakingModeMask {
 		return false, "mode_mismatch"
 	}

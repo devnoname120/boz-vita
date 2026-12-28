@@ -218,7 +218,8 @@ failed join counts against the room named in the announcement.
 The client does not check the map of a room. A map vote searches for any map, and
 mods of the Android release host maps that other clients cannot load. The Vita port
 therefore removes rooms from the results (`0x4A017C48`) unless their map is Kino,
-Ascension, Call of the Dead, Dead Ops or the vote room.
+Ascension, Call of the Dead, Dead Ops or the vote room. The local server hides them
+from Vita revision 1, which does not do this yet (`canLoadMap` in `client.go`).
 
 The announcement is ASCII:
 

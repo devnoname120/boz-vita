@@ -99,3 +99,31 @@ func TestClientVersionIsLogged(t *testing.T) {
 		t.Errorf("log: %s", output)
 	}
 }
+
+func TestFirstVitaRevisionIsNotOfferedOtherMaps(t *testing.T) {
+	const nacht, modded = 0x0ffc6b53, 0x1b13d6c8
+	for _, test := range []struct {
+		event    uint32 // of the login report
+		roomMap  uint32
+		searched uint32
+		want     bool
+	}{
+		{0x41, modded, matchmakingAnyMapHash, false}, {0x41, nacht, matchmakingAnyMapHash, false},
+		{0x41, 0x7c998956, matchmakingAnyMapHash, true}, {0x41, 0xef3be7a8, matchmakingAnyMapHash, true},
+		{0x41, 0x220c2a65, matchmakingAnyMapHash, true}, {0x41, 0x082c6625, matchmakingAnyMapHash, true},
+		{0x41, matchmakingVoteRoomHash, matchmakingAnyMapHash, true}, {0x41, 0x7c998956, 0x7c998956, true},
+		// Later Vita revisions choose themselves, and others may have the maps.
+		{0x42, modded, matchmakingAnyMapHash, true}, {0x81, modded, matchmakingAnyMapHash, true},
+		{2, modded, matchmakingAnyMapHash, true}, {2, modded, modded, true},
+	} {
+		f := newCrossplayFixture(t, testLegacyRoom(), testOtherSource)
+		f.state.recordLoginReport(f.guest, test.event, 196)
+		for _, session := range f.state.sessions {
+			session.descriptor.gameA, session.descriptor.gameD = test.roomMap, test.roomMap
+		}
+		f.criteria.mapHash = test.searched
+		if got := f.search() != nil; got != test.want {
+			t.Errorf("event %#x, room %08x, search %08x: offered %t, want %t", test.event, test.roomMap, test.searched, got, test.want)
+		}
+	}
+}
