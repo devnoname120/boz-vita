@@ -20,6 +20,8 @@
  * "iOS Interoperability" in docs/multiplayer-protocol.md. */
 
 #define BOZ_MATCHMAKING_SET_HOST_ADDR_ADDR 0x4A010A64u
+#define BOZ_ROOMS_FOUND_ADDR 0x4A017C48u
+#define BOZ_ROOMS_FOUND_CONTINUE_ADDR 0x4A017C50u
 #define BOZ_COMMON_ADDR_SERIALIZE_ADDR 0x4A00A80Cu
 #define BOZ_MATCHMAKING_DESERIALIZE_TAIL_ADDR 0x4A010A10u
 #define BOZ_NETWORK_ENDPOINT_SERIALIZE_ADDR 0x4A0CDEDCu
@@ -42,6 +44,8 @@
 #define BOZ_MATCHMAKING_HOST_ADDR_OFFSET 0x0Cu
 #define BOZ_MATCHMAKING_HOST_ADDR_SIZE_OFFSET 0x10Cu
 #define BOZ_MATCHMAKING_HOST_ADDR_CAPACITY 0xFFu
+#define BOZ_MATCHMAKING_MAP_OFFSET 0x11Cu
+#define BOZ_MATCHMAKING_INFO_SIZE 0x160u
 
 /* Android bdCommonAddr: five local and one public {u32 ip, u16 port}, NAT type. */
 #define BOZ_ANDROID_COMMON_ADDR_SIZE 0x25u
@@ -258,6 +262,58 @@ __attribute__((naked)) static void matchmaking_deserialize_tail_hook(void) {
                    "mov r0, r4\n"
                    "add sp, sp, #0x24\n"
                    "pop {r4, r5, r6, r7, pc}\n");
+}
+
+/* djb2 hashes of the lowercase map names. */
+static int is_installed_map(uint32_t map) {
+  switch (map) {
+  case 0x7C998956u: /* kino */
+  case 0xEF3BE7A8u: /* ascension */
+  case 0x220C2A65u: /* callofthedead */
+  case 0x082C6625u: /* deadops */
+  case 0xE7F7FF9Fu: /* vote_room: the players choose one of the above */
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+/* A map vote joins rooms of any map, and mods of the Android release host maps
+ * that this port does not have. The game does not check: it would join, then
+ * fail to load the map. Drop those rooms and keep the order of the others. */
+__attribute__((used, noinline)) static uint32_t keep_rooms_with_installed_maps(uint8_t *rooms, uint32_t count) {
+  uint32_t kept = 0;
+  for (uint32_t i = 0; i < count; i++) {
+    uint8_t *room = rooms + i * BOZ_MATCHMAKING_INFO_SIZE;
+    uint32_t map;
+    memcpy(&map, room + BOZ_MATCHMAKING_MAP_OFFSET, sizeof(map));
+    if (!is_installed_map(map)) {
+      boz_multiplayer_trace("skip room with unknown map %08x", (unsigned)map);
+      continue;
+    }
+    if (kept != i) {
+      memcpy(rooms + kept * BOZ_MATCHMAKING_INFO_SIZE, room, BOZ_MATCHMAKING_INFO_SIZE);
+    }
+    kept++;
+  }
+  return kept;
+}
+
+static uintptr_t rooms_found_continue __attribute__((used));
+
+/* r0: matchmaking, r1: number of rooms, r2: rooms in the order they are tried. */
+__attribute__((naked)) static void rooms_found_hook(void) {
+  __asm__ volatile("push {r0, r2, r3, lr}\n"
+                   "mov r0, r2\n"
+                   "bl keep_rooms_with_installed_maps\n"
+                   "mov r1, r0\n"
+                   "pop.w {r0, r2, r3, lr}\n"
+                   "push.w {r0, r1, r2, r4, r5, r6, r7, r8, r9, r10, r11, lr}\n"
+                   "add.w r10, r0, #0x5B0\n"
+                   "ldr r12, =rooms_found_continue\n"
+                   "ldr r12, [r12]\n"
+                   "bx r12\n"
+                   ".ltorg\n");
 }
 
 /* Replaces the direction dispatch in front of the endpoint reader and writer. */
@@ -549,6 +605,7 @@ void boz_multiplayer_crossplay_install_runtime(void) {
       {BOZ_REFLECT_VECTOR_UINT_READ_ADDR, {0x43f7e92du, 0x46174681u}, (uintptr_t)vector_uint_read_hook},
       {BOZ_REFLECT_VECTOR_BOOL_READ_ADDR, {0x43f7e92du, 0x46894680u}, (uintptr_t)vector_bool_read_hook},
       {BOZ_MATCHMAKING_SET_HOST_ADDR_ADDR, {0x4605b538u, 0xf100680cu}, (uintptr_t)set_host_addr_hook},
+      {BOZ_ROOMS_FOUND_ADDR, {0x4ff7e92du, 0x6ab6f500u}, (uintptr_t)rooms_found_hook},
   };
   const uint32_t patch_count = sizeof(patches) / sizeof(patches[0]);
 
@@ -563,7 +620,8 @@ void boz_multiplayer_crossplay_install_runtime(void) {
   uintptr_t demonware_connection = s3e_vita_runtime_addr(BOZ_DEMONWARE_CONNECTION_GLOBAL_ADDR);
   uintptr_t uint_continue = s3e_vita_runtime_addr(BOZ_REFLECT_VECTOR_UINT_READ_CONTINUE_ADDR);
   uintptr_t bool_continue = s3e_vita_runtime_addr(BOZ_REFLECT_VECTOR_BOOL_READ_CONTINUE_ADDR);
-  if (!serialize || !endpoint_write || !endpoint_read || !endpoint_equals || !routable_serialize || !serialize_u32 || !serialize_u16 || !buffer_read || !demonware_connection || !uint_continue || !bool_continue) {
+  uintptr_t rooms_continue = s3e_vita_runtime_addr(BOZ_ROOMS_FOUND_CONTINUE_ADDR);
+  if (!serialize || !endpoint_write || !endpoint_read || !endpoint_equals || !routable_serialize || !serialize_u32 || !serialize_u16 || !buffer_read || !demonware_connection || !uint_continue || !bool_continue || !rooms_continue) {
     return;
   }
 
@@ -586,6 +644,7 @@ void boz_multiplayer_crossplay_install_runtime(void) {
   demonware_connection_global = (void *const *)demonware_connection;
   vector_uint_read_continue = uint_continue | 1u;
   vector_bool_read_continue = bool_continue | 1u;
+  rooms_found_continue = rooms_continue | 1u;
   crossplay_patches_installed = 1;
   boz_multiplayer_trace("crossplay patches installed");
 

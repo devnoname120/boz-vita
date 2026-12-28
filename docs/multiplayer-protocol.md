@@ -215,6 +215,11 @@ again until eight seconds have passed. The local server therefore returns the
 best room last. Clients that choose differently still get every room, and a
 failed join counts against the room named in the announcement.
 
+The client does not check the map of a room. A map vote searches for any map, and
+mods of the Android release host maps that other clients cannot load. The Vita port
+therefore removes rooms from the results (`0x4A017C48`) unless their map is Kino,
+Ascension, Call of the Dead, Dead Ops or the vote room.
+
 The announcement is ASCII:
 
 ```text
@@ -375,6 +380,7 @@ authenticated, so use it only for compatibility.
 | Client | Revision | Changes |
 |---|---|---|
 | Vita | 1 | First version that reports itself |
+| Vita | 2 | Skips rooms with maps that the port does not have |
 | iOS | 1 | First version that reports itself |
 
 ### Dead Ops Arcade pickups
