@@ -225,50 +225,6 @@ func (s *serverState) learnAddressFormatLocked(owner *identity, blob []byte) {
 		owner.userID, owner.name(), host.publisher)
 }
 
-// Every client uploads a report when it logs in, before its first search. It is
-// a C structure followed by 12-byte entries, and the structure is larger in the
-// 64-bit iOS release.
-const (
-	loginReportEvent      = 2
-	loginReportEntrySize  = 12
-	loginReportSize       = 196
-	loginReportSizeIOS64  = 228
-	loginReportMaxEntries = 256
-)
-
-func loginReportFormat(eventType uint32, size int) addressFormat {
-	isReport := func(base int) bool {
-		return size >= base && size <= base+loginReportMaxEntries*loginReportEntrySize && (size-base)%loginReportEntrySize == 0
-	}
-	switch {
-	case eventType != loginReportEvent:
-		return addressFormatUnknown
-	case isReport(loginReportSizeIOS64):
-		return addressFormatIOS
-	case isReport(loginReportSize):
-		return addressFormatLegacy
-	}
-	return addressFormatUnknown
-}
-
-// guessAddressFormat picks the format for a player that has not published a room
-// yet. It is only a guess: a 32-bit iOS release sends the smaller report, and a
-// failed join on the host's network still switches to the other format.
-func (s *serverState) guessAddressFormat(player *identity, eventType uint32, size int) {
-	format := loginReportFormat(eventType, size)
-	if format == addressFormatUnknown || player.principal == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if player.principal.addressFormat != addressFormatUnknown || player.principal.guessedFormat == format {
-		return
-	}
-	player.principal.guessedFormat = format
-	serverLog.info("address format guessed user=%016x name=%q format=%s reason=login_report",
-		player.userID, player.name(), format)
-}
-
 func (s *serverState) addressForGuestLocked(session *publishedSession, guest *identity) []byte {
 	blob := session.descriptor.commonAddress
 	if guest == nil || guest.principal == nil || session.owner == guest.principal {

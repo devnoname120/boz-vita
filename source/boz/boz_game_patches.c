@@ -36,6 +36,12 @@
 #define BOZ_RESOURCE_STREAM_RING_WRAP_PRIMARY_ADDR 0x4A0D2922u
 #define BOZ_RESOURCE_STREAM_RING_WRAP_COLLISION_ADDR 0x4A0D293Eu
 #define BOZ_DEAD_OPS_PICKUP_HOST_CHECK_ADDR 0x4A15113Au
+#define BOZ_LOGIN_REPORT_TYPE_ADDR 0x4A1B5CC8u
+
+/* Reported to the server at login. Increase the revision (up to 63) when the
+ * online behavior changes. See "Client version" in docs/multiplayer-protocol.md. */
+#define BOZ_ONLINE_PLATFORM_VITA 1u
+#define BOZ_ONLINE_REVISION 1u
 
 #define BOZ_GX_VERTEX_SHADER 0x8B31u
 #define BOZ_GX_FRAGMENT_SHADER 0x8B30u
@@ -272,6 +278,31 @@ static void boz_dead_ops_host_pickups_install_runtime(void) {
   }
 }
 
+#ifndef BOZ_ANDROID_PEER_TEST
+/* The game uploads usage statistics once after login, as event type 2. Nothing
+ * else reads the type, so use it to tell the server which game this is. */
+static void boz_online_version_install_runtime(void) {
+  uintptr_t target = s3e_vita_runtime_addr(BOZ_LOGIN_REPORT_TYPE_ADDR);
+  if (!target) {
+    return;
+  }
+
+  static const uint16_t expected = 0x2302u; /* MOVS R3,#2 */
+  static const uint16_t replacement = 0x2300u | BOZ_ONLINE_PLATFORM_VITA << 6 | BOZ_ONLINE_REVISION;
+  _Static_assert(BOZ_ONLINE_REVISION >= 1u && BOZ_ONLINE_REVISION <= 63u, "the online revision has six bits");
+  uint16_t instruction = 0u;
+  memcpy(&instruction, (const void *)target, sizeof(instruction));
+  if (instruction != expected) {
+    return;
+  }
+
+  int result = kuKernelCpuUnrestrictedMemcpy((void *)target, &replacement, sizeof(replacement));
+  if (result >= 0) {
+    kuKernelFlushCaches((void *)target, sizeof(replacement));
+  }
+}
+#endif
+
 static int boz_gx_program_cache_find(void *cache, uint32_t key, uint32_t *program_out, void **program_meta_out, uint32_t *index_out) {
   if (!cache) {
     return 0;
@@ -445,6 +476,7 @@ void boz_game_patches_install_runtime(void) {
   boz_multiplayer_lobby_install_runtime();
 #ifndef BOZ_ANDROID_PEER_TEST
   boz_multiplayer_crossplay_install_runtime();
+  boz_online_version_install_runtime();
 #endif
   boz_gx_program_lookup_install_runtime();
   boz_dead_ops_stream_ring_fix_install_runtime();

@@ -28,6 +28,19 @@ class MultiplayerCrossplaySourceTests(unittest.TestCase):
             "boz_multiplayer_crossplay_parse_config_entry(key, value_text)", host_source
         )
 
+    def test_version_is_reported_to_the_server(self):
+        patches = read_source("source/boz/boz_game_patches.c")
+        server = read_source("tools/boz_multiplayer_server/client.go")
+
+        self.assertIn("#define BOZ_LOGIN_REPORT_TYPE_ADDR 0x4A1B5CC8u", patches)
+        self.assertIn("#define BOZ_ONLINE_PLATFORM_VITA 1u", patches)
+        self.assertIn("  boz_online_version_install_runtime();", patches)
+        self.assertIn("clientPlatformShift = 6", server)
+        self.assertLess(
+            server.index("clientPlatformUnknown clientPlatform = iota"),
+            server.index("\tclientPlatformVita\n\tclientPlatformIOS\n\tclientPlatformAndroid"),
+        )
+
     def test_same_wifi_format_defaults_to_ios(self):
         self.assertEqual(self.source.count("ios_private_addr_enabled = 1;"), 2)
         self.assertIn('strcasecmp(key, "multiplayer_same_wifi_guests")', self.source)

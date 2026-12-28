@@ -32,6 +32,7 @@ const (
 
 type principal struct {
 	userID        uint64
+	client        clientVersion // from the login report; guarded by serverState.mu
 	addressFormat addressFormat // learned; guarded by serverState.mu
 	guessedFormat addressFormat // from the login report or a failed join; guarded by serverState.mu
 	// Players that recently failed to join any room of this host. Hosts often
@@ -1585,10 +1586,9 @@ func (s *tcpServer) handleLobby(value *identity, connection *lobbyConnection, pa
 		if err != nil {
 			return err
 		}
-		serverLog.debugf("event log type=%d bytes=%d", eventType, len(event))
 		serverLog.info("event log user=%016x name=%q source=%s type=%d bytes=%d payload=%x",
 			value.userID, value.name(), value.sourceAddress(), eventType, len(event), event)
-		s.state.guessAddressFormat(value, eventType, len(event))
+		s.state.recordLoginReport(value, eventType, len(event))
 		return connection.send(taskReply(transactionID, nil, nil, 0))
 	}
 	if service != matchmakingService {

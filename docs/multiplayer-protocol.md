@@ -325,8 +325,8 @@ Vita consumes and ignores that event.
 
 ### Server translation
 
-Neither game reports its platform directly, so the local server learns it from the
-blob that a player publishes: 37 bytes is Android or an earlier Vita release, 115 is
+The original games do not report their platform, so the local server learns it from
+the blob that a player publishes: 37 bytes is Android or an earlier Vita release, 115 is
 iOS, and 115 with `BZV1` is an updated Vita. It stores the original blob and
 converts it for each guest (`crossplay.go`):
 
@@ -334,8 +334,7 @@ converts it for each guest (`crossplay.go`):
 - A guest known to need the other format gets that format.
 - An unknown guest gets a blob with the public address at both offsets. The
   private address uses the format that the guest's login report suggests, or the
-  host's format, with a `BZV1` copy for updated Vitas. The report (event-log type
-  2) is 196 bytes plus 12 per entry, but 228 plus 12 per entry on 64-bit iOS.
+  host's format, with a `BZV1` copy for updated Vitas. See "Client version".
   If the join fails and the guest shares the host's public address, the room is
   offered once more with the private address in the other format.
 
@@ -352,6 +351,31 @@ or a guest on the host's network has no known private address, it stays blank.
 
 The server also offers the rooms of a host last when at least two players failed
 to join it within 30 minutes, unless a later guest appeared to get in.
+
+### Client version
+
+Every game uploads its usage statistics (`CMetricsManager`) once after login,
+before its first search, with event-log service 67, task 2. They hold the device
+ID, model, OS version, address and NAT type, store counters, and one 12-byte entry
+per map and mode played. The original games use event type 2, and the size tells
+them apart: 196 bytes plus the entries on Android, Vita and 32-bit iOS, and 216
+bytes plus the entries on 64-bit iOS.
+
+Patched games put their version in the type instead (iOS `0x4A111148`, Android and
+Vita `0x4A1B5CC8`), which only needs eight bits:
+
+| Bits | Value |
+|---|---|
+| 6-7 | Platform: 1 Vita, 2 iOS, 3 Android |
+| 0-5 | Online revision, from 1. Increased when the online behavior changes |
+
+The server (`client.go`) stores the version and shows it in its log. It is not
+authenticated, so use it only for compatibility.
+
+| Client | Revision | Changes |
+|---|---|---|
+| Vita | 1 | First version that reports itself |
+| iOS | 1 | First version that reports itself |
 
 ### Dead Ops Arcade pickups
 
