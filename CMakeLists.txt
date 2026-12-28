@@ -22,7 +22,7 @@ include("${VITASDK}/share/vita.cmake" REQUIRED)
 set(VITA_APP_NAME "BOZ")
 set(VITA_TITLEID "BOZ000001")
 set(VITA_VPKNAME "boz_vita")
-set(VITA_VERSION "02.03")
+set(VITA_VERSION "02.04")
 set(VITA_MKSFOEX_FLAGS "-d ATTRIBUTE2=12")
 
 set(PSVITAIP
