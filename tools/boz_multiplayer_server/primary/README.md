@@ -12,7 +12,7 @@ local STUN sockets, and FRP's server side.
 Set `BOZ_PRIMARY_PUBLIC_IP`, `BOZ_SECONDARY_PUBLIC_IP`, and `FRP_TOKEN` in
 `.env`.
 
-Open TCP 3074 and UDP 3478-3479 publicly. Open TCP 7000 only from the secondary
+Open TCP 80, 443 and 3074 and UDP 3478-3479 publicly. Open TCP 7000 only from the secondary
 server's public IPv4. Compose uses bridge networking and publishes only those
 ports. Do not open TCP 3490; BOZ and FRPS share the same private network
 namespace, and FRP binds the control endpoint only to `127.0.0.1` inside it.

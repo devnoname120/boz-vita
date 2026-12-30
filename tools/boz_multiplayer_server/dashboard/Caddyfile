@@ -1,0 +1,23 @@
+{
+	admin off
+}
+
+{$BOZ_DASHBOARD_ADDRESS} {
+	encode
+	header {
+		-Server
+		Cache-Control "no-cache"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		X-Robots-Tag "noindex, nofollow"
+	}
+	handle /status.json {
+		root /status
+		file_server
+	}
+	handle {
+		root /srv
+		file_server
+	}
+}

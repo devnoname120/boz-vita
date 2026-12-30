@@ -21,6 +21,10 @@ services:
       - ${BOZ_SECONDARY_PUBLIC_IP:?set BOZ_SECONDARY_PUBLIC_IP in .env}
       - --stun-control-address
       - 127.0.0.1:3490
+      - --status-file
+      - /status/status.json
+    volumes:
+      - status:/status
     init: true
     restart: unless-stopped
     read_only: true
@@ -60,3 +64,38 @@ services:
       options:
         max-size: 100m
         max-file: "10"
+
+  # Serves only static files. The game server rewrites status.json every 15
+  # seconds.
+  dashboard:
+    image: caddy:2.11.9-alpine
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+    environment:
+      BOZ_DASHBOARD_ADDRESS: ${BOZ_DASHBOARD_ADDRESS:-boz-online.xubi.org}
+    volumes:
+      - ../dashboard/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../dashboard/site:/srv:ro
+      - status:/status:ro
+      - caddy-data:/data
+    tmpfs:
+      - /config
+    init: true
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    logging:
+      driver: json-file
+      options:
+        max-size: 100m
+        max-file: "10"
+
+volumes:
+  status:
+  caddy-data:

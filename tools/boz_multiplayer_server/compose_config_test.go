@@ -12,7 +12,7 @@ func TestComposeDeploymentsEnableVerboseLoggingAndOneGigabyteRetention(t *testin
 		wantLogConsumers int
 	}{
 		{"compose.yml", 1},
-		{"primary/compose.yml", 2},
+		{"primary/compose.yml", 3},
 		{"secondary/compose.yml", 2},
 	}
 	for _, test := range tests {

@@ -31,6 +31,7 @@ type options struct {
 	fixtureClones      int
 	fixturePeerPort    int
 	fixturePeerHost    string
+	statusFile         string
 	verbose            bool
 	extraArgs          []string
 }
@@ -57,6 +58,7 @@ func parseOptions() options {
 	flag.IntVar(&value.fixtureClones, "fixture-clones", 0, "duplicate the first matchmaking descriptor")
 	flag.IntVar(&value.fixturePeerPort, "fixture-peer-port", 0, "enable a fixture UDP peer")
 	flag.StringVar(&value.fixturePeerHost, "fixture-peer-host", "", "fixture peer advertised IPv4 address")
+	flag.StringVar(&value.statusFile, "status-file", "", "write the public status for the web dashboard to this JSON file")
 	flag.BoolVar(&value.verbose, "verbose", false, "enable debug logging")
 	flag.Parse()
 	value.extraArgs = flag.Args()
@@ -142,6 +144,9 @@ func validateDistributedSTUNTopology(value options) (stunRole, net.IP, net.IP, e
 	if err := validateSTUNControlAddress(value.stunControlAddress); err != nil {
 		return "", nil, nil, err
 	}
+	if role == stunRoleSecondary && value.statusFile != "" {
+		return "", nil, nil, fmt.Errorf("the secondary STUN server has no status file")
+	}
 	if role == stunRoleSecondary && (value.fixtureClones != 0 || value.fixturePeerPort != 0) {
 		return "", nil, nil, fmt.Errorf("the secondary STUN server cannot run fixtures")
 	}
@@ -192,8 +197,9 @@ func run(value options) error {
 		}
 		return err
 	}
+	var control *stunControlPeer
 	if role != stunRoleStandalone {
-		control := newSTUNControlPeer(udp.handleSTUNControlCommand)
+		control = newSTUNControlPeer(udp.handleSTUNControlCommand)
 		udp.setControl(control)
 		if role == stunRoleSecondary {
 			if err := control.startListener(value.stunControlAddress); err != nil {
@@ -228,6 +234,11 @@ func run(value options) error {
 			}
 			return err
 		}
+	}
+	if tcp != nil && value.statusFile != "" {
+		stopStatus := make(chan struct{})
+		defer close(stopStatus)
+		go runStatusWriter(value.statusFile, tcp.state, control, stopStatus)
 	}
 	errors := make(chan error, 2)
 	if tcp != nil {

@@ -40,6 +40,8 @@ type principal struct {
 	failedGuests map[uint64]time.Time
 	// Addresses of the last room; guarded by serverState.mu.
 	published *hostAddress
+	// Name in the last room; guarded by serverState.mu.
+	playerName string
 }
 
 // isUnreliable reports whether several players recently failed to join this
@@ -101,6 +103,7 @@ type publishedSession struct {
 	announcedJoiners   map[uint64]time.Time
 	formatRetries      map[uint64]time.Time
 	inferredInProgress bool
+	publishedAt        time.Time
 }
 
 type deletedSession struct {
@@ -148,6 +151,7 @@ type lobbyRegistration struct {
 type lobbyConnection struct {
 	conn        net.Conn
 	address     net.Addr
+	connectedAt time.Time
 	mu          sync.Mutex
 	sendCount   uint64
 	closed      bool
@@ -202,10 +206,13 @@ type serverState struct {
 	nextSessionID     uint64
 	nextTransactionID uint64
 	stunBindings      map[string][]stunBinding
-	fixtureClones     int
-	fixturePeer       *fixturePeer
-	fixtureUserID     uint64
-	now               func() time.Time
+	// Host whose room a player joined last. Hosts rarely report their guests,
+	// so this is only for the public status.
+	guestHosts    map[uint64]*principal
+	fixtureClones int
+	fixturePeer   *fixturePeer
+	fixtureUserID uint64
+	now           func() time.Time
 }
 
 func newServerState(fixtureClones int, fixture *fixturePeer) *serverState {
@@ -216,6 +223,7 @@ func newServerState(fixtureClones int, fixture *fixturePeer) *serverState {
 		deletedSessions:   make(map[*principal]*deletedSession),
 		lobbyConnections:  make(map[uint64]*lobbyRegistration),
 		stunBindings:      make(map[string][]stunBinding),
+		guestHosts:        make(map[uint64]*principal),
 		nextUserID:        1,
 		nextConnectionID:  1,
 		nextSessionID:     1,
@@ -389,6 +397,9 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 		now.Sub(deleted.deletedAt) >= 0 &&
 		now.Sub(deleted.deletedAt) <= activeRepublishWindow
 	var announcedJoiners map[uint64]time.Time
+	if !inferredInProgress {
+		s.forgetGuestsLocked(owner.principal)
+	}
 	if inferredInProgress {
 		if mapHash, ok := deleted.descriptor.concreteMapHash(); ok {
 			descriptor.gameA = mapHash
@@ -412,6 +423,7 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 	delete(s.deletedSessions, owner.principal)
 	if descriptor.playerID == owner.userID && descriptor.playerName != "" {
 		owner.setName(descriptor.playerName)
+		owner.principal.playerName = descriptor.playerName
 	}
 	sessionID := make([]byte, 8)
 	binary.LittleEndian.PutUint64(sessionID, s.nextSessionID)
@@ -422,6 +434,7 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 		descriptor:         descriptor,
 		announcedJoiners:   announcedJoiners,
 		inferredInProgress: inferredInProgress,
+		publishedAt:        now,
 	}
 	s.sessionOrder = append(s.sessionOrder, string(sessionID))
 	if replaced != 0 {
@@ -474,6 +487,7 @@ func (s *serverState) updateSession(owner *identity, sessionID []byte, descripto
 	current.descriptor = descriptor
 	if descriptor.playerID == owner.userID && descriptor.playerName != "" {
 		owner.setName(descriptor.playerName)
+		owner.principal.playerName = descriptor.playerName
 	}
 	serverLog.info("session state changed session=%x owner=%016x players=%d->%d capacity=%d state=%d->%d map=%s->%s reservations=%d->%d address_changed=%t",
 		sessionID, owner.userID, oldPlayers, newPlayers, descriptor.maxPlayers(), oldState, descriptor.gameE,
@@ -915,6 +929,7 @@ func (s *serverState) deleteUnreachableSessionLocked(sessionID string) {
 }
 
 func (s *serverState) releaseJoinerLocked(userID uint64, now time.Time, recordQuickFailure bool, reason string) {
+	delete(s.guestHosts, userID)
 	var unreachable []string
 	for _, sessionID := range s.sessionOrder {
 		session := s.sessions[sessionID]
@@ -1072,6 +1087,7 @@ func (s *serverState) recordJoinAttempt(sessionID string, requester *identity) {
 		session.announcedJoiners = make(map[uint64]time.Time)
 	}
 	session.announcedJoiners[requester.userID] = now
+	s.guestHosts[requester.userID] = session.owner
 	attempts := s.joinAttempts[sessionID]
 	if attempts == nil {
 		attempts = make(map[uint64]time.Time)
@@ -1375,7 +1391,7 @@ func (s *tcpServer) handle(connection net.Conn) {
 	defer connection.Close()
 	_ = connection.SetReadDeadline(time.Now().Add(30 * time.Second))
 	var currentIdentity *identity
-	lobby := &lobbyConnection{conn: connection, address: connection.RemoteAddr()}
+	lobby := &lobbyConnection{conn: connection, address: connection.RemoteAddr(), connectedAt: s.state.now()}
 	var connectionID uint64
 	sentConnectionID := false
 	firstFrame := true

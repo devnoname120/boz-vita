@@ -35,7 +35,7 @@ Keep `boz-online.xubi.org` pointed at the primary server. Clients keep using:
 multiplayer_server=boz-online.xubi.org
 ```
 
-Open TCP 3074 and UDP 3478-3479 publicly on the primary server. Open TCP 7000
+Open TCP 80, 443 and 3074 and UDP 3478-3479 publicly on the primary server. Open TCP 7000
 on the primary server only from the secondary server's public IP. Open UDP
 3478-3479 publicly on the secondary server. Compose publishes exactly those
 ports; it does not publish TCP 3490 or TCP 3074 on the secondary. FRP provides
@@ -46,6 +46,19 @@ The primary auth/lobby service starts even when the secondary VPS or FRP tunnel
 is temporarily unavailable. FRP reconnects in the background; only RFC3489
 responses that require the secondary public IP are unavailable during that
 outage.
+
+### Dashboard
+
+The primary server also runs Caddy, which serves the public dashboard at
+https://boz-online.xubi.org and gets its own certificate. The page is static. The
+game server writes `status.json` every 15 seconds (`--status-file`), and the page
+reloads it at the same interval. The file has the names and platforms of the
+connected players and the open rooms, but no addresses or IDs. Most hosts do not
+report who is in their room, so the guests come from the join requests.
+
+`robots.txt` keeps search engines out. Set `BOZ_DASHBOARD_ADDRESS` in `.env` to
+use another domain. After a change to `dashboard/site`, only copy the files:
+nothing has to be restarted.
 
 ## Docker deployment
 

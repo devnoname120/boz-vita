@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<title>BOZ Online</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg hidden>
+  <symbol id="vita" viewBox="0 0 28 16"><path fill-rule="evenodd" d="M7 1h14a7 7 0 0 1 0 14H7A7 7 0 0 1 7 1Zm1 2.5v9h12v-9H8ZM4.500 6.200a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600Zm19 0a1.300 1.300 0 1 0 0 2.600 1.300 1.300 0 0 0 0-2.600Z"/></symbol>
+  <symbol id="ios" viewBox="0 0 28 16"><path fill-rule="evenodd" d="M11.500 0h5A2.500 2.500 0 0 1 19 2.500v11a2.500 2.500 0 0 1-2.500 2.500h-5A2.500 2.500 0 0 1 9 13.500v-11A2.500 2.500 0 0 1 11.500 0Zm0 1.500a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-11a1 1 0 0 0-1-1h-.7a.8.8 0 0 1-.8.8h-2a.8.8 0 0 1-.8-.8h-.7Z"/></symbol>
+  <symbol id="android" viewBox="0 0 28 16"><path fill-rule="evenodd" d="M8.300 1.200a.7.7 0 0 1 1 .3l1.500 2.600a9 9 0 0 1 6.400 0l1.500-2.600a.7.7 0 0 1 1.200.7l-1.500 2.600A8.500 8.500 0 0 1 22.500 12v1h-17v-1a8.500 8.500 0 0 1 4.100-7.200L8.100 2.200a.7.7 0 0 1 .2-1ZM10.200 8a1.100 1.100 0 1 0 0 2.200 1.100 1.100 0 0 0 0-2.200Zm7.600 0a1.100 1.100 0 1 0 0 2.200 1.100 1.100 0 0 0 0-2.200Z"/></symbol>
+</svg>
+<header>
+  <h1>BOZ Online</h1>
+  <ul id="servers" aria-label="Servers"></ul>
+</header>
+<main>
+  <p id="notice" role="status">Loading…</p>
+  <div id="content" hidden>
+    <section aria-labelledby="rooms-title">
+      <h2 id="rooms-title">Rooms <span id="room-count"></span></h2>
+      <div id="rooms"></div>
+    </section>
+    <section aria-labelledby="players-title">
+      <h2 id="players-title">Players online <span id="player-count"></span></h2>
+      <ul id="players"></ul>
+    </section>
+  </div>
+  <noscript><p>This page needs JavaScript to show the current players.</p></noscript>
+</main>
+<footer>
+  <p id="updated"></p>
+  <p>Most games do not report who is in a room, so guests are taken from join requests and may be out of date.</p>
+</footer>
+</body>
+</html>
