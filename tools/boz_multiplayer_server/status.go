@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -49,7 +50,7 @@ func (d matchmakingDescriptor) publicMapName() string {
 	if name, known := mapNames[hash]; known {
 		return name
 	}
-	return "Custom map"
+	return fmt.Sprintf("Custom map (%08x)", hash)
 }
 
 func (c clientVersion) platformName() string {

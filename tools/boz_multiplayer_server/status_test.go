@@ -86,7 +86,7 @@ func TestPublicStatusForgetsGuestsOfAnEarlierRoom(t *testing.T) {
 	if _, err := state.createSession(host, descriptor); err != nil {
 		t.Fatal(err)
 	}
-	if room := state.publicStatus().Rooms[0]; len(room.Guests) != 0 || room.Players != 1 || room.Map != "Custom map" {
+	if room := state.publicStatus().Rooms[0]; len(room.Guests) != 0 || room.Players != 1 || room.Map != "Custom map (1b13d6c8)" {
 		t.Fatalf("room=%+v", room)
 	}
 }
