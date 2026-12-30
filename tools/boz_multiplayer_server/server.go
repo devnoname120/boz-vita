@@ -42,6 +42,8 @@ type principal struct {
 	published *hostAddress
 	// Name in the last room; guarded by serverState.mu.
 	playerName string
+	// The last room is a running match; guarded by serverState.mu.
+	inMatch bool
 }
 
 // isUnreliable reports whether several players recently failed to join this
@@ -386,6 +388,7 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 	defer s.mu.Unlock()
 	now := s.now()
 	s.learnAddressFormatLocked(owner, descriptor.commonAddress)
+	previousHost := s.guestHosts[owner.userID]
 	s.releaseJoinerLocked(owner.userID, now, false, "published_session")
 	replaced := s.deleteSessionsOwnedByLocked(owner.principal, false, "superseded_by_publish")
 	deleted := s.deletedSessions[owner.principal]
@@ -397,9 +400,7 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 		now.Sub(deleted.deletedAt) >= 0 &&
 		now.Sub(deleted.deletedAt) <= activeRepublishWindow
 	var announcedJoiners map[uint64]time.Time
-	if !inferredInProgress {
-		s.forgetGuestsLocked(owner.principal)
-	}
+	s.notePublicRoomLocked(owner.principal, previousHost, descriptor.playerName, inferredInProgress)
 	if inferredInProgress {
 		if mapHash, ok := deleted.descriptor.concreteMapHash(); ok {
 			descriptor.gameA = mapHash
@@ -423,7 +424,6 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 	delete(s.deletedSessions, owner.principal)
 	if descriptor.playerID == owner.userID && descriptor.playerName != "" {
 		owner.setName(descriptor.playerName)
-		owner.principal.playerName = descriptor.playerName
 	}
 	sessionID := make([]byte, 8)
 	binary.LittleEndian.PutUint64(sessionID, s.nextSessionID)
@@ -487,7 +487,6 @@ func (s *serverState) updateSession(owner *identity, sessionID []byte, descripto
 	current.descriptor = descriptor
 	if descriptor.playerID == owner.userID && descriptor.playerName != "" {
 		owner.setName(descriptor.playerName)
-		owner.principal.playerName = descriptor.playerName
 	}
 	serverLog.info("session state changed session=%x owner=%016x players=%d->%d capacity=%d state=%d->%d map=%s->%s reservations=%d->%d address_changed=%t",
 		sessionID, owner.userID, oldPlayers, newPlayers, descriptor.maxPlayers(), oldState, descriptor.gameE,

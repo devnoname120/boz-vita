@@ -77,13 +77,41 @@ func (i *identity) publicLocked() publicIdentity {
 	return result
 }
 
-// forgetGuestsLocked is for a host that opens a new room.
-func (s *serverState) forgetGuestsLocked(host *principal) {
-	for userID, current := range s.guestHosts {
-		if current == host {
-			delete(s.guestHosts, userID)
+// notePublicRoomLocked updates what the public status shows about a host that
+// publishes a room. previousHost is the host whose room it joined last, if it
+// did not search again: when a host leaves, a guest takes over and publishes the
+// same room.
+func (s *serverState) notePublicRoomLocked(host, previousHost *principal, playerName string, inferredInProgress bool) {
+	if playerName != "" {
+		// The game leaves the player ID of the descriptor at zero, so do not
+		// compare it with the user ID.
+		host.playerName = playerName
+	}
+	host.inMatch = inferredInProgress || previousHost != nil && previousHost.inMatch
+	if !inferredInProgress {
+		for userID, current := range s.guestHosts {
+			if current == host {
+				delete(s.guestHosts, userID)
+			}
 		}
 	}
+	if previousHost == nil || previousHost == host || !previousHost.inMatch && s.hasSessionLocked(previousHost) {
+		return
+	}
+	for userID, current := range s.guestHosts {
+		if current == previousHost {
+			s.guestHosts[userID] = host
+		}
+	}
+}
+
+func (s *serverState) hasSessionLocked(host *principal) bool {
+	for _, session := range s.sessions {
+		if session.owner == host {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *serverState) publicStatus() publicStatus {
@@ -105,8 +133,9 @@ func (s *serverState) publicStatus() publicStatus {
 		if host == nil {
 			continue
 		}
+		inProgress := session.descriptor.inProgress() || session.owner.inMatch
 		activity := "waiting"
-		if session.descriptor.inProgress() {
+		if inProgress {
 			activity = "playing"
 		}
 		activities[session.owner.userID] = activity
@@ -116,7 +145,7 @@ func (s *serverState) publicStatus() publicStatus {
 			Map:        session.descriptor.publicMapName(),
 			Players:    session.descriptor.reportedPlayers(),
 			MaxPlayers: session.descriptor.maxPlayers(),
-			InProgress: session.descriptor.inProgress(),
+			InProgress: inProgress,
 			Since:      session.publishedAt.UTC(),
 		}
 		for userID, guestHost := range s.guestHosts {

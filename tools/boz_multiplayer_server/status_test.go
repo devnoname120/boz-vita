@@ -29,7 +29,7 @@ func TestPublicStatusShowsRoomsAndGuests(t *testing.T) {
 	connectForStatus(state, 3, clientVersion{})
 	descriptor := matchmakingDescriptor{
 		commonAddress: make([]byte, legacyAddressSize), baseB: 4, gameA: 0x7c998956, gameB: 1,
-		playerID: host.userID, playerName: "Host", gameE: 1,
+		playerID: 99, playerName: "Host", gameE: 1,
 	}
 	sessionID, err := state.createSession(host, descriptor)
 	if err != nil {
@@ -107,5 +107,42 @@ func TestWriteStatusFileReplacesTheFile(t *testing.T) {
 	info, _ := os.Stat(path)
 	if len(entries) != 1 || info.Mode().Perm() != 0o644 {
 		t.Fatalf("entries=%v mode=%v", entries, info.Mode())
+	}
+}
+
+func TestPublicStatusFollowsAMatchToItsNextHost(t *testing.T) {
+	state := newServerState(0, nil)
+	host := connectForStatus(state, 1, clientVersion{})
+	next := connectForStatus(state, 2, clientVersion{})
+	other := connectForStatus(state, 3, clientVersion{})
+	room := func(name string) matchmakingDescriptor {
+		return matchmakingDescriptor{baseB: 4, gameA: 0x7c998956, gameB: 1, gameE: 1, playerName: name}
+	}
+	sessionID, _ := state.createSession(host, room("Host"))
+	state.recordJoinAttempt(string(sessionID), next)
+	state.recordJoinAttempt(string(sessionID), other)
+	state.deleteSession(host, sessionID)
+	if _, err := state.createSession(host, room("Host")); err != nil {
+		t.Fatal(err)
+	}
+	state.unregisterLobby(host, state.lobbyConnections[host.userID].connection)
+	if _, err := state.createSession(next, room("Next")); err != nil {
+		t.Fatal(err)
+	}
+	status := state.publicStatus()
+	if len(status.Rooms) != 1 {
+		t.Fatalf("rooms=%+v", status.Rooms)
+	}
+	if got := status.Rooms[0]; !got.InProgress || got.Host.Name != "Next" || len(got.Guests) != 1 || got.Players != 2 {
+		t.Fatalf("room=%+v", got)
+	}
+
+	// The same player opens a new room after a search.
+	state.findSessionsFor(next, matchmakingFindCriteria{hasMode: true, mode: 1, hasLimit: true, limit: 50})
+	if _, err := state.createSession(next, room("Next")); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.publicStatus().Rooms[0]; got.InProgress || len(got.Guests) != 0 {
+		t.Fatalf("new room=%+v", got)
 	}
 }
