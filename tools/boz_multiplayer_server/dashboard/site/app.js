@@ -2,7 +2,7 @@
 
 const REFRESH_MS = 15000;
 const PLATFORMS = { vita: "PS Vita", ios: "iPhone or iPad", android: "Android" };
-const ACTIVITIES = { online: "In the menus", waiting: "In a room", playing: "Playing" };
+const ACTIVITIES = { online: "Menus or solo", waiting: "In a room", playing: "Playing" };
 const byId = (id) => document.getElementById(id);
 
 // Names come from the players, so they are only ever added as text.
