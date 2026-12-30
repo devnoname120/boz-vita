@@ -2,7 +2,10 @@
 	admin off
 }
 
-{$BOZ_DASHBOARD_ADDRESS} {
+# Plain HTTP does not redirect, so that the public page stays available while
+# there is no certificate. xubi.org is a shared domain and can reach the weekly
+# limit of Let's Encrypt.
+http://{$BOZ_DASHBOARD_ADDRESS}, https://{$BOZ_DASHBOARD_ADDRESS} {
 	encode
 	header {
 		-Server
