@@ -41,7 +41,7 @@
 /* Reported to the server at login. Increase the revision (up to 63) when the
  * online behavior changes. See "Client version" in docs/multiplayer-protocol.md. */
 #define BOZ_ONLINE_PLATFORM_VITA 1u
-#define BOZ_ONLINE_REVISION 2u
+#define BOZ_ONLINE_REVISION 3u
 
 #define BOZ_GX_VERTEX_SHADER 0x8B31u
 #define BOZ_GX_FRAGMENT_SHADER 0x8B30u

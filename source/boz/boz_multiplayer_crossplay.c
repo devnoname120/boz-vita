@@ -264,14 +264,22 @@ __attribute__((naked)) static void matchmaking_deserialize_tail_hook(void) {
                    "pop {r4, r5, r6, r7, pc}\n");
 }
 
-/* djb2 hashes of the lowercase map names. */
-static int is_installed_map(uint32_t map) {
-  switch (map) {
+/* djb2 hashes of the lowercase room labels. A started match has "s_" in front of
+ * its label, and a guest of a map vote publishes an empty one when it takes over. */
+static int is_installed_map(uint32_t label) {
+  switch (label) {
   case 0x7C998956u: /* kino */
   case 0xEF3BE7A8u: /* ascension */
   case 0x220C2A65u: /* callofthedead */
   case 0x082C6625u: /* deadops */
   case 0xE7F7FF9Fu: /* vote_room: the players choose one of the above */
+  case 0x00001505u: /* empty: the same */
+  case 0x1B13D6C8u: /* s_kino */
+  case 0x511A6C5Au: /* s_ascension */
+  case 0xA421B817u: /* s_callofthedead */
+  case 0xF6DE1657u: /* s_deadops */
+  case 0x49D68451u: /* s_vote_room */
+  case 0x00597977u: /* s_ */
     return 1;
   default:
     return 0;

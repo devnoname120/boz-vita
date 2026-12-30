@@ -55,9 +55,14 @@ type playerStatus struct {
 	searched      bool   // a search came after the last published room
 	joinedHost    *principal
 	joinedAt      time.Time
+
+	match *principal // host of the last match that the player was in
 }
 
-func (p *playerStatus) noteSearch(label uint32) {
+func (p *playerStatus) noteSearch(label uint32, now time.Time) {
+	if p.joinedHost != nil && p.isGuestOf(p.joinedHost, now) && p.joinedHost.status.started {
+		p.match = p.joinedHost
+	}
 	p.searchedLabel = label
 	p.searched = true
 	p.joinedHost = nil
@@ -116,18 +121,34 @@ func (s *serverState) notePublishedRoomLocked(owner *principal, descriptor match
 	status.started = labelled && !reconnectLobby
 	status.searched = false
 	status.joinedHost = nil
+	if !reconnectLobby {
+		status.match = nil
+	}
+	if previousHost != nil && status.started {
+		previousHost.status.match = owner
+	}
 
 	for _, guest := range s.identities {
 		if guest.principal == nil || guest.principal == owner {
 			continue
 		}
 		joined := &guest.principal.status
-		if joined.joinedHost == owner && !status.started {
-			joined.joinedHost = nil // this is a new room
+		if !status.started { // this is a new room
+			if joined.joinedHost == owner {
+				joined.joinedHost = nil
+			}
+			if joined.match == owner {
+				joined.match = nil
+			}
 		}
-		if previousHost != nil && joined.joinedHost == previousHost && !s.hasSessionLocked(previousHost) {
+		if previousHost != nil && !s.hasSessionLocked(previousHost) {
 			// The host left, so the other guests are in this room now.
-			joined.joinedHost = owner
+			if joined.joinedHost == previousHost {
+				joined.joinedHost = owner
+			}
+			if joined.match == previousHost && status.started {
+				joined.match = owner
+			}
 		}
 	}
 }

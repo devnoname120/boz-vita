@@ -218,8 +218,9 @@ failed join counts against the room named in the announcement.
 The client does not check the map of a room. A map vote searches for any map, and
 mods of the Android release host maps that other clients cannot load. The Vita port
 therefore removes rooms from the results (`0x4A017C48`) unless their map is Kino,
-Ascension, Call of the Dead, Dead Ops or the vote room. The local server hides them
-from Vita revision 1, which does not do this yet (`canLoadMap` in `client.go`).
+Ascension, Call of the Dead, Dead Ops or the vote room, waiting or started (see "Room
+labels"). The local server hides them from Vita revision 1, which does not do this yet
+(`canLoadMap` in `client.go`).
 
 The announcement is ASCII:
 
@@ -321,11 +322,31 @@ waits for STUN, which can take several more seconds.
 A successful join is silent. A slow one can still succeed after the game has
 searched again, also without a message. In the logs, 63% of the joins failed.
 
-"Reconnect" first checks whether the last match is still there. It has a bug: it
-queues one search per frame for five seconds, usually 300, which can take more than
-a minute to finish and delays everything else that the player does. It then
-searches for the `s_` label, and publishes a waiting room with that label if there
-is none. The search right before it distinguishes that room from a match.
+### Reconnecting
+
+"Reconnect" searches for the saved `s_` label. It first checks whether there is such
+a room (`0x4A18E8F4`), which only takes one result. The check has a bug: it queues
+one search per frame until the first result arrives, or for five seconds if there is
+none. That is usually 300 searches, which can take more than a minute to finish and
+delay everything else that the player does. The game then searches once per second
+as usual, and publishes a waiting room with that label after eight seconds. The
+search right before it distinguishes that room from a match.
+
+A player saves its own label (`0x4A18FE44`), not the one of its host. A guest that
+joined through a map vote searched for the empty label, so it looks for `s_`, but
+its host's match is `s_vote_room` or `s_kino`. If that guest takes over, the previous
+host does not find the match either.
+
+The local server handles these searches separately (`reconnect.go`):
+
+- It compares them with the label that the host published. For other searches it
+  gives a started match the map of its lobby.
+- It also finds the match that the player was in under another label, and offers it
+  first. Then come other started matches, and then waiting rooms.
+- A repeated search does not mean that a join failed, unless the player announced
+  one. A match that the player failed to join comes last instead of being hidden.
+- Vita revisions before 3 get the label without the `s_`, because they skip rooms
+  with labels that they do not know. The game itself does not read the label.
 
 ### Starting, hosting and leaving
 
@@ -452,6 +473,7 @@ authenticated, so use it only for compatibility.
 |---|---|---|
 | Vita | 1 | First version that reports itself |
 | Vita | 2 | Skips rooms with maps that the port does not have |
+| Vita | 3 | Does not skip started matches on the maps that it has |
 | iOS | 1 | First version that reports itself |
 
 ### Dead Ops Arcade pickups

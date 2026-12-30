@@ -101,7 +101,7 @@ func TestClientVersionIsLogged(t *testing.T) {
 }
 
 func TestFirstVitaRevisionIsNotOfferedOtherMaps(t *testing.T) {
-	const nacht, modded = 0x0ffc6b53, 0x1b13d6c8
+	const nacht, modded = 0x0ffc6b53, 0xacf1d971
 	for _, test := range []struct {
 		event    uint32 // of the login report
 		roomMap  uint32

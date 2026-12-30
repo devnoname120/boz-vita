@@ -43,13 +43,14 @@ class MultiplayerCrossplaySourceTests(unittest.TestCase):
 
     def test_rooms_with_other_maps_are_skipped(self):
         maps = self.source.split("static int is_installed_map", 1)[1].split("default:", 1)[0]
-        names = ("kino", "ascension", "callofthedead", "deadops", "vote_room")
+        names = ("kino", "ascension", "callofthedead", "deadops", "vote_room", "")
+        names += tuple("s_" + name for name in names)
         self.assertEqual(maps.count("case "), len(names))
         for name in names:
             value = 5381
             for character in name.encode():
                 value = (value * 33 + character) & 0xFFFFFFFF
-            self.assertIn(f"case 0x{value:08X}u: /* {name}", maps)
+            self.assertIn(f"case 0x{value:08X}u: /* {name or 'empty'}", maps)
 
     def test_same_wifi_format_defaults_to_ios(self):
         self.assertEqual(self.source.count("ios_private_addr_enabled = 1;"), 2)

@@ -40,7 +40,7 @@ type principal struct {
 	failedGuests map[uint64]time.Time
 	// Addresses of the last room; guarded by serverState.mu.
 	published *hostAddress
-	// Only for the public status; guarded by serverState.mu.
+	// For the public status and "Reconnect"; guarded by serverState.mu.
 	status playerStatus
 }
 
@@ -97,6 +97,7 @@ func (i *identity) setSourceAddress(value string) {
 type publishedSession struct {
 	sessionID          []byte
 	owner              *principal
+	label              uint32 // map hash as the host published it
 	descriptor         matchmakingDescriptor
 	failedJoiners      map[uint64]struct{}
 	joinCooldowns      map[uint64]time.Time
@@ -123,6 +124,7 @@ type matchmakingFindCriteria struct {
 	hasLimit   bool
 	mapHash    uint32
 	hasMapHash bool
+	reconnect  bool
 	mode       int32
 	hasMode    bool
 }
@@ -381,6 +383,7 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
+	label := descriptor.gameA
 	s.learnAddressFormatLocked(owner, descriptor.commonAddress)
 	s.notePublishedRoomLocked(owner.principal, descriptor, now)
 	s.releaseJoinerLocked(owner.userID, now, false, "published_session")
@@ -424,6 +427,7 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 	s.sessions[string(sessionID)] = &publishedSession{
 		sessionID:          append([]byte(nil), sessionID...),
 		owner:              owner.principal,
+		label:              label,
 		descriptor:         descriptor,
 		announcedJoiners:   announcedJoiners,
 		inferredInProgress: inferredInProgress,
@@ -477,6 +481,7 @@ func (s *serverState) updateSession(owner *identity, sessionID []byte, descripto
 		current.joinCooldowns = nil
 	}
 	s.learnAddressFormatLocked(owner, descriptor.commonAddress)
+	current.label = descriptor.gameA
 	current.descriptor = descriptor
 	if descriptor.playerID == owner.userID && descriptor.playerName != "" {
 		owner.setName(descriptor.playerName)
@@ -594,19 +599,21 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 	if requester != nil {
 		if criteria.hasMapHash || criteria.hasMode {
 			s.noteMatchmakingSearchLocked(requester, now)
-			requester.principal.status.noteSearch(criteria.mapHash)
+			requester.principal.status.noteSearch(criteria.mapHash, now)
+			criteria.reconnect = s.isReconnectLocked(requester.principal, criteria)
 		}
 		s.sweepDisconnectedSessionsLocked()
 	}
 	s.sweepJoinAttemptsLocked(now)
-	inProgress := make([]*publishedSession, 0, len(s.sessionOrder))
-	waiting := make([]*publishedSession, 0, len(s.sessionOrder))
+	var ownMatch, inProgress, waiting, failed []*publishedSession
 	hiddenReasons := make(map[string]int)
 	for _, sessionID := range s.sessionOrder {
 		if session := s.sessions[sessionID]; session != nil {
+			joinFailed := false
 			if requester != nil {
 				visible, reason := s.sessionVisibleToLocked(sessionID, session, requester, criteria, now)
-				if !visible {
+				joinFailed = reason == "cooldown"
+				if !visible && !(joinFailed && criteria.reconnect) {
 					hiddenReasons[reason]++
 					continue
 				}
@@ -617,18 +624,36 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 				descriptor: cloneDescriptor(session.descriptor),
 			}
 			result.descriptor.commonAddress = s.addressForGuestLocked(session, requester)
-			if requester != nil && (criteria.hasMapHash || criteria.hasMode) && session.descriptor.inProgress() {
+			started := requester != nil && (criteria.hasMapHash || criteria.hasMode) && session.descriptor.inProgress()
+			if criteria.reconnect {
+				label := session.reconnectLabel(requester.principal.client)
+				result.descriptor.gameA, result.descriptor.gameD = label, label
+				started = session.owner.status.started
+			}
+			switch {
+			case criteria.reconnect && session.owner == requester.principal.status.match:
+				ownMatch = append(ownMatch, result)
+			case joinFailed:
+				failed = append(failed, result)
+			case started:
 				inProgress = append(inProgress, result)
-			} else {
+			default:
 				waiting = append(waiting, result)
 			}
 		}
 	}
-	sessions := inProgress
-	if len(waiting) != 0 {
-		// Prefer rooms whose hosts are still in the lobby. Joining an active
-		// game is the fallback only when no waiting room is available.
-		sessions = waiting
+	// Prefer rooms whose hosts are still in the lobby. Joining an active game is
+	// the fallback only when no waiting room is available.
+	choices := [][]*publishedSession{waiting, inProgress}
+	if criteria.reconnect {
+		choices = [][]*publishedSession{ownMatch, inProgress, waiting, failed}
+	}
+	sessions := []*publishedSession{}
+	for _, choice := range choices {
+		if len(choice) != 0 {
+			sessions = choice
+			break
+		}
 	}
 	sort.SliceStable(sessions, func(i, j int) bool {
 		return !sessions[i].owner.isUnreliable(now) && sessions[j].owner.isUnreliable(now)
@@ -639,11 +664,14 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 	if requester != nil && (criteria.hasMapHash || criteria.hasMode) && len(sessions) != 0 {
 		// BOZ attempts the room that inResponseOrder puts last, which is the
 		// best one. A subsequent typed search therefore means that offer did
-		// not join, unless the player announced a join to another room.
+		// not join, unless the player announced a join to another room. But
+		// "Reconnect" repeats its search many times before it joins.
 		offeredSessionID := string(sessions[0].sessionID)
-		s.matchmakingOffers[requester.userID] = matchmakingOffer{
-			sessionID: offeredSessionID,
-			offeredAt: now,
+		if !criteria.reconnect {
+			s.matchmakingOffers[requester.userID] = matchmakingOffer{
+				sessionID: offeredSessionID,
+				offeredAt: now,
+			}
 		}
 		offered := s.sessions[offeredSessionID]
 		var hostID uint64
@@ -736,11 +764,14 @@ func (s *serverState) sessionVisibleToLocked(
 	if !typedSearch {
 		return true, ""
 	}
-	if criteria.hasMapHash && criteria.mapHash != matchmakingAnyMapHash &&
+	if criteria.reconnect {
+		if !requester.principal.canReconnectTo(session, criteria.mapHash) {
+			return false, "map_mismatch"
+		}
+	} else if criteria.hasMapHash && criteria.mapHash != matchmakingAnyMapHash &&
 		session.descriptor.gameA != criteria.mapHash && session.descriptor.gameD != criteria.mapHash {
 		return false, "map_mismatch"
-	}
-	if requester.principal != nil && !requester.principal.client.canLoadMap(session.descriptor.gameA) {
+	} else if requester.principal != nil && !requester.principal.client.canLoadMap(session.descriptor.gameA) {
 		return false, "map_not_installed"
 	}
 	if criteria.hasMode && session.descriptor.mode() != criteria.mode&matchmakingModeMask {
@@ -748,6 +779,14 @@ func (s *serverState) sessionVisibleToLocked(
 	}
 	if session.descriptor.hasReportedFullRoster() {
 		return false, "roster_full"
+	}
+	attempts := s.joinAttempts[sessionID]
+	if _, attempted := attempts[requester.userID]; attempted {
+		return false, "prior_attempt"
+	}
+	reservedSlots := s.reservedSlotsLocked(sessionID, session)
+	if reservedSlots >= session.descriptor.availableSlots() {
+		return false, "reservations_full"
 	}
 	if retryAt, coolingDown := session.joinCooldowns[requester.userID]; coolingDown {
 		if now.Before(retryAt) {
@@ -760,14 +799,6 @@ func (s *serverState) sessionVisibleToLocked(
 		serverLog.info("join cooldown expired joiner=%016x session=%x host=%016x overdue_ms=%d",
 			requester.userID, session.sessionID, hostID, now.Sub(retryAt).Milliseconds())
 		delete(session.joinCooldowns, requester.userID)
-	}
-	attempts := s.joinAttempts[sessionID]
-	if _, attempted := attempts[requester.userID]; attempted {
-		return false, "prior_attempt"
-	}
-	reservedSlots := s.reservedSlotsLocked(sessionID, session)
-	if reservedSlots >= session.descriptor.availableSlots() {
-		return false, "reservations_full"
 	}
 	return true, ""
 }
