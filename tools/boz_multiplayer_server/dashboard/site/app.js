@@ -43,13 +43,18 @@ function roomCard(room, now) {
   for (const guest of room.guests.slice(0, room.maxPlayers - 1)) seats.append(seat(guest, ""));
   while (seats.children.length < room.maxPlayers) {
     const taken = seats.children.length < room.players;
-    seats.append(element("li", "empty", platformIcon(), taken ? "Unknown player" : "Open"));
+    // The game always publishes one player, so a running match can have more.
+    const label = taken ? "Unknown player" : room.inProgress ? "Open or unknown" : "Open";
+    seats.append(element("li", "empty", platformIcon(), label));
   }
   const state = room.inProgress ? "Playing" : "Waiting";
   const time = duration(room.since, now);
+  const count = room.inProgress && room.players < room.maxPlayers
+    ? `At least ${room.players} ${room.players === 1 ? "player" : "players"}`
+    : `${room.players} of ${room.maxPlayers} players`;
   return element("article", room.inProgress ? "room playing" : "room",
     element("header", "", element("h3", "", room.map), element("span", "state", state)),
-    element("p", "meta", `${room.players} of ${room.maxPlayers} players, ${time === "just now" ? time : `for ${time}`}`),
+    element("p", "meta", `${count}, ${time === "just now" ? time : `for ${time}`}`),
     seats);
 }
 
