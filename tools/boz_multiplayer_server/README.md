@@ -55,7 +55,7 @@ game server writes `status.json` every 15 seconds (`--status-file`), and the pag
 reloads it at the same interval. The file has the names and platforms of the
 connected players and the open rooms, but no addresses or IDs. The game always
 publishes one player per room and never updates it, so the guests come from the
-join requests.
+join messages. See "Room Lifecycle" in `docs/multiplayer-protocol.md`.
 
 `robots.txt` keeps search engines out. Set `BOZ_DASHBOARD_ADDRESS` in `.env` to
 use another domain. After a change to `dashboard/site`, only copy the files:

@@ -40,10 +40,8 @@ type principal struct {
 	failedGuests map[uint64]time.Time
 	// Addresses of the last room; guarded by serverState.mu.
 	published *hostAddress
-	// Name in the last room; guarded by serverState.mu.
-	playerName string
-	// The last room is a running match; guarded by serverState.mu.
-	inMatch bool
+	// Only for the public status; guarded by serverState.mu.
+	status playerStatus
 }
 
 // isUnreliable reports whether several players recently failed to join this
@@ -208,13 +206,10 @@ type serverState struct {
 	nextSessionID     uint64
 	nextTransactionID uint64
 	stunBindings      map[string][]stunBinding
-	// Host whose room a player joined last. Hosts rarely report their guests,
-	// so this is only for the public status.
-	guestHosts    map[uint64]*principal
-	fixtureClones int
-	fixturePeer   *fixturePeer
-	fixtureUserID uint64
-	now           func() time.Time
+	fixtureClones     int
+	fixturePeer       *fixturePeer
+	fixtureUserID     uint64
+	now               func() time.Time
 }
 
 func newServerState(fixtureClones int, fixture *fixturePeer) *serverState {
@@ -225,7 +220,6 @@ func newServerState(fixtureClones int, fixture *fixturePeer) *serverState {
 		deletedSessions:   make(map[*principal]*deletedSession),
 		lobbyConnections:  make(map[uint64]*lobbyRegistration),
 		stunBindings:      make(map[string][]stunBinding),
-		guestHosts:        make(map[uint64]*principal),
 		nextUserID:        1,
 		nextConnectionID:  1,
 		nextSessionID:     1,
@@ -388,7 +382,7 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 	defer s.mu.Unlock()
 	now := s.now()
 	s.learnAddressFormatLocked(owner, descriptor.commonAddress)
-	previousHost := s.guestHosts[owner.userID]
+	s.notePublishedRoomLocked(owner.principal, descriptor, now)
 	s.releaseJoinerLocked(owner.userID, now, false, "published_session")
 	replaced := s.deleteSessionsOwnedByLocked(owner.principal, false, "superseded_by_publish")
 	deleted := s.deletedSessions[owner.principal]
@@ -400,7 +394,6 @@ func (s *serverState) createSession(owner *identity, descriptor matchmakingDescr
 		now.Sub(deleted.deletedAt) >= 0 &&
 		now.Sub(deleted.deletedAt) <= activeRepublishWindow
 	var announcedJoiners map[uint64]time.Time
-	s.notePublicRoomLocked(owner.principal, previousHost, descriptor.playerName, inferredInProgress)
 	if inferredInProgress {
 		if mapHash, ok := deleted.descriptor.concreteMapHash(); ok {
 			descriptor.gameA = mapHash
@@ -601,6 +594,7 @@ func (s *serverState) findSessionsFor(requester *identity, criteria matchmakingF
 	if requester != nil {
 		if criteria.hasMapHash || criteria.hasMode {
 			s.noteMatchmakingSearchLocked(requester, now)
+			requester.principal.status.noteSearch(criteria.mapHash)
 		}
 		s.sweepDisconnectedSessionsLocked()
 	}
@@ -928,7 +922,6 @@ func (s *serverState) deleteUnreachableSessionLocked(sessionID string) {
 }
 
 func (s *serverState) releaseJoinerLocked(userID uint64, now time.Time, recordQuickFailure bool, reason string) {
-	delete(s.guestHosts, userID)
 	var unreachable []string
 	for _, sessionID := range s.sessionOrder {
 		session := s.sessions[sessionID]
@@ -1086,7 +1079,6 @@ func (s *serverState) recordJoinAttempt(sessionID string, requester *identity) {
 		session.announcedJoiners = make(map[uint64]time.Time)
 	}
 	session.announcedJoiners[requester.userID] = now
-	s.guestHosts[requester.userID] = session.owner
 	attempts := s.joinAttempts[sessionID]
 	if attempts == nil {
 		attempts = make(map[uint64]time.Time)
@@ -1122,6 +1114,9 @@ func (s *serverState) unregisterLobby(value *identity, connection *lobbyConnecti
 		return
 	}
 	delete(s.lobbyConnections, value.userID)
+	if value.principal != nil {
+		value.principal.status.joinedHost = nil
+	}
 	s.releaseJoinerLocked(value.userID, s.now(), false, "lobby_disconnect")
 	removed := s.deleteSessionsOwnedByLocked(value.principal, false, "host_disconnect")
 	delete(s.deletedSessions, value.principal)
@@ -1201,6 +1196,9 @@ func (s *serverState) routeGlobalMessage(sender *identity, recipientID uint64, m
 		serverLog.info("peer announcement sender=%016x name=%q source=%s recipient=%016x host=%016x session=%x session_match=%s delivered=true payload=%x",
 			sender.userID, sender.name(), sender.sourceAddress(), recipientID, registration.identity.userID,
 			sessionID, sessionMatch, message)
+	}
+	if peerAnnouncement {
+		s.noteJoinMessage(sender, registration.identity.principal)
 	}
 	if sessionID != "" && peerAnnouncement {
 		s.recordJoinAttempt(sessionID, sender)

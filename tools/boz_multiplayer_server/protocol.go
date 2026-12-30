@@ -370,6 +370,8 @@ var mapNames = map[uint32]string{
 	0x0ffc6b53:              "Nacht",
 	0x220c2a65:              "Call of the Dead",
 	0x082c6625:              "Dead Ops",
+	0x102a2359:              "Proto",
+	0x365abbd8:              "Der Riese",
 	matchmakingVoteRoomHash: "map vote",
 	matchmakingAnyMapHash:   "any",
 }

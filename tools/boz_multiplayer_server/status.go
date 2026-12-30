@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -42,17 +41,6 @@ type publicRoom struct {
 	Since      time.Time        `json:"since"`
 }
 
-func (d matchmakingDescriptor) publicMapName() string {
-	hash, ok := d.concreteMapHash()
-	if !ok {
-		return "Map vote"
-	}
-	if name, known := mapNames[hash]; known {
-		return name
-	}
-	return fmt.Sprintf("Custom map (%08x)", hash)
-}
-
 func (c clientVersion) platformName() string {
 	switch c.platform {
 	case clientPlatformVita:
@@ -66,53 +54,16 @@ func (c clientVersion) platformName() string {
 }
 
 // publicLocked prefers the name of the last published room. Until a player
-// publishes one after a login, the server only knows a placeholder.
+// publishes one, the server only knows a placeholder.
 func (i *identity) publicLocked() publicIdentity {
 	result := publicIdentity{Name: i.name()}
 	if i.principal != nil {
 		result.Platform = i.principal.client.platformName()
-		if i.principal.playerName != "" {
-			result.Name = i.principal.playerName
+		if i.principal.status.playerName != "" {
+			result.Name = i.principal.status.playerName
 		}
 	}
 	return result
-}
-
-// notePublicRoomLocked updates what the public status shows about a host that
-// publishes a room. previousHost is the host whose room it joined last, if it
-// did not search again: when a host leaves, a guest takes over and publishes the
-// same room.
-func (s *serverState) notePublicRoomLocked(host, previousHost *principal, playerName string, inferredInProgress bool) {
-	if playerName != "" {
-		// The game leaves the player ID of the descriptor at zero, so do not
-		// compare it with the user ID.
-		host.playerName = playerName
-	}
-	host.inMatch = inferredInProgress || previousHost != nil && previousHost.inMatch
-	if !inferredInProgress {
-		for userID, current := range s.guestHosts {
-			if current == host {
-				delete(s.guestHosts, userID)
-			}
-		}
-	}
-	if previousHost == nil || previousHost == host || !previousHost.inMatch && s.hasSessionLocked(previousHost) {
-		return
-	}
-	for userID, current := range s.guestHosts {
-		if current == previousHost {
-			s.guestHosts[userID] = host
-		}
-	}
-}
-
-func (s *serverState) hasSessionLocked(host *principal) bool {
-	for _, session := range s.sessions {
-		if session.owner == host {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *serverState) publicStatus() publicStatus {
@@ -134,7 +85,7 @@ func (s *serverState) publicStatus() publicStatus {
 		if host == nil {
 			continue
 		}
-		inProgress := session.descriptor.inProgress() || session.owner.inMatch
+		inProgress := session.owner.status.started
 		activity := "waiting"
 		if inProgress {
 			activity = "playing"
@@ -143,22 +94,22 @@ func (s *serverState) publicStatus() publicStatus {
 		room := publicRoom{
 			Host:       host.identity.publicLocked(),
 			Guests:     []publicIdentity{},
-			Map:        session.descriptor.publicMapName(),
+			Map:        session.owner.status.mapName(),
 			Players:    session.descriptor.reportedPlayers(),
 			MaxPlayers: session.descriptor.maxPlayers(),
 			InProgress: inProgress,
 			Since:      session.publishedAt.UTC(),
 		}
-		for userID, guestHost := range s.guestHosts {
-			guest := s.lobbyConnections[userID]
-			if guestHost != session.owner || guest == nil {
+		for userID, guest := range s.lobbyConnections {
+			principal := guest.identity.principal
+			if principal == nil || principal == session.owner || !principal.status.isGuestOf(session.owner, s.now()) {
 				continue
 			}
 			activities[userID] = activity
 			room.Guests = append(room.Guests, guest.identity.publicLocked())
 		}
 		sort.Slice(room.Guests, func(i, j int) bool { return room.Guests[i].Name < room.Guests[j].Name })
-		// Hosts rarely report their guests.
+		// The game publishes every room with one player.
 		if players := 1 + len(room.Guests); players > room.Players {
 			room.Players = players
 		}

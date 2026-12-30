@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,31 +21,79 @@ func connectForStatus(state *serverState, userID uint64, client clientVersion) *
 	return player
 }
 
-func TestPublicStatusShowsRoomsAndGuests(t *testing.T) {
-	state := newServerState(0, nil)
-	now := time.Unix(1_800_000_000, 0)
-	state.now = func() time.Time { return now }
-	host := connectForStatus(state, 0xabcdef0123456789, clientVersion{clientPlatformVita, 2})
-	guest := connectForStatus(state, 2, clientVersion{clientPlatformIOS, 1})
-	connectForStatus(state, 3, clientVersion{})
-	descriptor := matchmakingDescriptor{
-		commonAddress: make([]byte, legacyAddressSize), baseB: 4, gameA: 0x7c998956, gameB: 1,
-		playerID: 99, playerName: "Host", gameE: 1,
-	}
-	sessionID, err := state.createSession(host, descriptor)
+const (
+	kinoHash        uint32 = 0x7c998956
+	startedKinoHash uint32 = 0x1b13d6c8
+)
+
+// statusScenario plays the messages of several games.
+type statusScenario struct {
+	t     *testing.T
+	state *serverState
+	now   time.Time
+	rooms map[*identity][]byte
+}
+
+func newStatusScenario(t *testing.T) *statusScenario {
+	s := &statusScenario{t: t, state: newServerState(0, nil), now: time.Unix(1_800_000_000, 0), rooms: map[*identity][]byte{}}
+	s.state.now = func() time.Time { return s.now }
+	return s
+}
+
+func (s *statusScenario) player(userID uint64) *identity {
+	player := connectForStatus(s.state, userID, clientVersion{})
+	s.state.identities = append(s.state.identities, player)
+	return player
+}
+
+func (s *statusScenario) wait(seconds int) { s.now = s.now.Add(time.Duration(seconds) * time.Second) }
+
+func (s *statusScenario) search(player *identity, label uint32) {
+	s.state.findSessionsFor(player, matchmakingFindCriteria{mapHash: label, hasMapHash: true, hasMode: true, mode: 1, hasLimit: true, limit: 50})
+}
+
+func (s *statusScenario) publish(player *identity, label uint32) {
+	sessionID, err := s.state.createSession(player, matchmakingDescriptor{
+		baseB: 4, gameA: label, gameD: label, gameB: 1, gameE: 1, playerName: fmt.Sprintf("Player%d", player.userID),
+	})
 	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.rooms[player] = sessionID
+}
+
+func (s *statusScenario) remove(player *identity) { s.state.deleteSession(player, s.rooms[player]) }
+
+func (s *statusScenario) expect(want string) {
+	s.t.Helper()
+	got := []string{}
+	for _, room := range s.state.publicStatus().Rooms {
+		state := "waiting"
+		if room.InProgress {
+			state = "playing"
+		}
+		names := []string{room.Host.Name}
+		for _, guest := range room.Guests {
+			names = append(names, guest.Name)
+		}
+		got = append(got, fmt.Sprintf("%s %s %s", room.Map, state, strings.Join(names, "+")))
+	}
+	if strings.Join(got, "; ") != want {
+		s.t.Fatalf("rooms=%q want=%q", strings.Join(got, "; "), want)
+	}
+}
+
+func TestPublicStatusHasNoPrivateData(t *testing.T) {
+	state := newServerState(0, nil)
+	host := connectForStatus(state, 0xabcdef0123456789, clientVersion{clientPlatformVita, 2})
+	if _, err := state.createSession(host, matchmakingDescriptor{
+		commonAddress: make([]byte, legacyAddressSize), baseB: 4, gameA: kinoHash, playerName: "Host",
+	}); err != nil {
 		t.Fatal(err)
 	}
-	state.recordJoinAttempt(string(sessionID), guest)
-
 	status := state.publicStatus()
-	if len(status.Rooms) != 1 || len(status.Players) != 3 {
-		t.Fatalf("status=%+v", status)
-	}
-	room := status.Rooms[0]
-	if room.Host != (publicIdentity{"Host", "vita"}) || room.Map != "Kino" || room.Players != 2 || room.InProgress ||
-		len(room.Guests) != 1 || room.Guests[0].Platform != "ios" {
-		t.Fatalf("room=%+v", room)
+	if len(status.Players) != 1 || status.Players[0].publicIdentity != (publicIdentity{"Host", "vita"}) {
+		t.Fatalf("players=%+v", status.Players)
 	}
 	contents, err := json.Marshal(status)
 	if err != nil {
@@ -55,39 +104,96 @@ func TestPublicStatusShowsRoomsAndGuests(t *testing.T) {
 			t.Fatalf("status contains %s: %s", private, contents)
 		}
 	}
-
-	// The match starts: the host deletes its room and publishes it again.
-	now = now.Add(20 * time.Second)
-	state.deleteSession(host, sessionID)
-	if _, err = state.createSession(host, descriptor); err != nil {
-		t.Fatal(err)
-	}
-	room = state.publicStatus().Rooms[0]
-	if !room.InProgress || len(room.Guests) != 1 {
-		t.Fatalf("active room=%+v", room)
-	}
-
-	// A guest that searches again has left.
-	state.findSessionsFor(guest, matchmakingFindCriteria{hasMode: true, mode: 1, hasLimit: true, limit: 50})
-	if room = state.publicStatus().Rooms[0]; len(room.Guests) != 0 {
-		t.Fatalf("guest stayed in room=%+v", room)
-	}
 }
 
-func TestPublicStatusForgetsGuestsOfAnEarlierRoom(t *testing.T) {
-	state := newServerState(0, nil)
-	host := connectForStatus(state, 1, clientVersion{})
-	guest := connectForStatus(state, 2, clientVersion{})
-	descriptor := matchmakingDescriptor{baseB: 4, gameA: 0x1b13d6c8, gameB: 1, gameE: 1}
-	sessionID, _ := state.createSession(host, descriptor)
-	state.recordJoinAttempt(string(sessionID), guest)
-	state.deleteSession(host, sessionID)
-	state.findSessionsFor(host, matchmakingFindCriteria{hasMode: true, mode: 1, hasLimit: true, limit: 50})
-	if _, err := state.createSession(host, descriptor); err != nil {
-		t.Fatal(err)
-	}
-	if room := state.publicStatus().Rooms[0]; len(room.Guests) != 0 || room.Players != 1 || room.Map != "Custom map (1b13d6c8)" {
-		t.Fatalf("room=%+v", room)
+func TestStatusFollowsAMatch(t *testing.T) {
+	s := newStatusScenario(t)
+	host, guest, other := s.player(1), s.player(2), s.player(3)
+	s.search(host, kinoHash)
+	s.publish(host, kinoHash)
+	s.state.noteJoinMessage(guest, host.principal)
+	s.wait(2)
+	s.expect("Kino waiting Player1") // the join can still fail
+	s.wait(3)
+	s.expect("Kino waiting Player1+LocalPlayer")
+	s.state.noteJoinMessage(other, host.principal)
+	s.wait(2)
+	s.search(other, kinoHash)
+	s.wait(5)
+	s.expect("Kino waiting Player1+LocalPlayer")
+
+	s.remove(host)
+	s.expect("")
+	s.wait(10)
+	s.publish(host, startedKinoHash)
+	s.expect("Kino playing Player1+LocalPlayer")
+
+	// The host leaves and the guest takes over.
+	s.state.unregisterLobby(host, s.state.lobbyConnections[host.userID].connection)
+	s.publish(guest, startedKinoHash)
+	s.expect("Kino playing Player2")
+
+	// It returns to the menu and opens another room.
+	s.remove(guest)
+	s.search(guest, kinoHash)
+	s.wait(8)
+	s.publish(guest, kinoHash)
+	s.expect("Kino waiting Player2")
+}
+
+func TestStatusMovesTheOtherGuestsToTheNextHost(t *testing.T) {
+	s := newStatusScenario(t)
+	host, next, other := s.player(1), s.player(2), s.player(3)
+	s.publish(host, kinoHash)
+	s.state.noteJoinMessage(next, host.principal)
+	s.state.noteJoinMessage(other, host.principal)
+	s.wait(30)
+	s.remove(host)
+	s.publish(next, kinoHash)
+	s.expect("Kino waiting Player2+LocalPlayer")
+}
+
+func TestStatusIgnoresAFailedJoinToARunningMatch(t *testing.T) {
+	s := newStatusScenario(t)
+	host, guest := s.player(1), s.player(2)
+	s.publish(host, startedKinoHash)
+	s.search(guest, matchmakingAnyMapHash)
+	s.state.noteJoinMessage(guest, host.principal)
+	s.wait(2) // the game opens its own room without another search
+	s.publish(guest, matchmakingVoteRoomHash)
+	s.expect("Kino playing Player1; Map vote waiting Player2")
+}
+
+func TestStatusTellsAReconnectRoomFromAMatch(t *testing.T) {
+	s := newStatusScenario(t)
+	player := s.player(1)
+	s.search(player, startedKinoHash)
+	s.publish(player, startedKinoHash)
+	s.expect("Kino waiting Player1")
+	s.remove(player)
+	s.publish(player, startedKinoHash)
+	s.expect("Kino playing Player1")
+}
+
+func TestStatusNamesRooms(t *testing.T) {
+	const mod, startedMod = 0xacf1d971, 0x9ba389a3
+	for _, test := range []struct {
+		labels []uint32
+		want   string
+	}{
+		{[]uint32{matchmakingVoteRoomHash}, "Map vote waiting Player1"},
+		{[]uint32{matchmakingAnyMapHash}, "Map vote waiting Player1"},
+		{[]uint32{matchmakingVoteRoomHash, 0x49d68451}, "Voted map playing Player1"},
+		{[]uint32{0x00597977}, "Voted map playing Player1"},
+		{[]uint32{mod}, "Custom map (acf1d971) waiting Player1"},
+		{[]uint32{mod, startedMod}, "Custom map (acf1d971) playing Player1"},
+	} {
+		s := newStatusScenario(t)
+		player := s.player(1)
+		for _, label := range test.labels {
+			s.publish(player, label)
+		}
+		s.expect(test.want)
 	}
 }
 
@@ -107,42 +213,5 @@ func TestWriteStatusFileReplacesTheFile(t *testing.T) {
 	info, _ := os.Stat(path)
 	if len(entries) != 1 || info.Mode().Perm() != 0o644 {
 		t.Fatalf("entries=%v mode=%v", entries, info.Mode())
-	}
-}
-
-func TestPublicStatusFollowsAMatchToItsNextHost(t *testing.T) {
-	state := newServerState(0, nil)
-	host := connectForStatus(state, 1, clientVersion{})
-	next := connectForStatus(state, 2, clientVersion{})
-	other := connectForStatus(state, 3, clientVersion{})
-	room := func(name string) matchmakingDescriptor {
-		return matchmakingDescriptor{baseB: 4, gameA: 0x7c998956, gameB: 1, gameE: 1, playerName: name}
-	}
-	sessionID, _ := state.createSession(host, room("Host"))
-	state.recordJoinAttempt(string(sessionID), next)
-	state.recordJoinAttempt(string(sessionID), other)
-	state.deleteSession(host, sessionID)
-	if _, err := state.createSession(host, room("Host")); err != nil {
-		t.Fatal(err)
-	}
-	state.unregisterLobby(host, state.lobbyConnections[host.userID].connection)
-	if _, err := state.createSession(next, room("Next")); err != nil {
-		t.Fatal(err)
-	}
-	status := state.publicStatus()
-	if len(status.Rooms) != 1 {
-		t.Fatalf("rooms=%+v", status.Rooms)
-	}
-	if got := status.Rooms[0]; !got.InProgress || got.Host.Name != "Next" || len(got.Guests) != 1 || got.Players != 2 {
-		t.Fatalf("room=%+v", got)
-	}
-
-	// The same player opens a new room after a search.
-	state.findSessionsFor(next, matchmakingFindCriteria{hasMode: true, mode: 1, hasLimit: true, limit: 50})
-	if _, err := state.createSession(next, room("Next")); err != nil {
-		t.Fatal(err)
-	}
-	if got := state.publicStatus().Rooms[0]; got.InProgress || len(got.Guests) != 0 {
-		t.Fatalf("new room=%+v", got)
 	}
 }

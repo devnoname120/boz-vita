@@ -271,6 +271,76 @@ ports `50117`, `50118`, and `50122` on the host and an offset set on the guest,
 producing `50217`, `50218`, and `50222`. The clients joined the same lobby,
 entered Kino, and exchanged direct reliable UDP.
 
+## Room Lifecycle
+
+Traced in Android 1.0.11 (addresses below) and checked against three days of
+server logs: 1,483 published rooms and 846 join messages. iOS 1.3.5 uses the same
+label rule (`0x1001D1BBC` in the arm64 binary) and join timeout.
+
+### Connection
+
+The game logs in when the player opens the multiplayer screen (`0x4A188D7C`), or
+from Google Play and Game Center sign-in callbacks. Nothing closes the connection
+when the player leaves that screen or starts a solo game, which only selects the
+`Loopback` network (`0x4A2107F4`). `CGame` updates the online service in every
+frame of every state (`0x4A18CF80`), and loading screens do so as well. A player
+that never opens the multiplayer screen is therefore not connected, and one that
+did stays connected until the game exits, is suspended or loses its network. The
+game sends a heartbeat after 40 seconds without data and gives up after 120
+seconds without an answer. Searching and publishing reconnect.
+
+### Room labels
+
+The map hash of a room is `HashString_Djb2Lowercase` (`0x4A24BA2C`) of a label,
+which is not always a map:
+
+| Label | Meaning |
+| --- | --- |
+| `kino`, `ascension`, `callofthedead`, `deadops`, `proto` | Waiting room for that map |
+| `vote_room` | Waiting room where the players vote on the map |
+| empty (`00001505`) | Waiting vote room that a guest took over |
+| `s_` and one of the above | Started match, or a waiting room that "Reconnect" opened |
+
+Every player adds the `s_` when the match starts (`0x4A18FE44`), so a guest that
+takes over publishes it too. `s_` alone is a match that a guest of a vote room took
+over. The label never changes again: after a map vote at the end of a match, the
+next match keeps it, even on another map.
+
+The game always publishes four slots, one player and state 1 (`0x4A019B76`), and
+never updates a room. The number of players, their names and the current map of a
+voted match are not available to the server.
+
+### Searching and joining
+
+A map search looks for the map's label, a map vote for the empty label, which
+matches every room. The game searches once per second and tries one room at a time
+for two seconds (`0x4A186A9C`). After eight seconds it publishes its own room
+(`0x4A186B64`), without another search if the last join has just failed. Publishing
+waits for STUN, which can take several more seconds.
+
+A successful join is silent. A slow one can still succeed after the game has
+searched again, also without a message. In the logs, 63% of the joins failed.
+
+"Reconnect" first checks whether the last match is still there. It has a bug: it
+queues one search per frame for five seconds, usually 300, which can take more than
+a minute to finish and delays everything else that the player does. It then
+searches for the `s_` label, and publishes a waiting room with that label if there
+is none. The search right before it distinguishes that room from a match.
+
+### Starting, hosting and leaving
+
+- The countdown needs two players. It takes 20 seconds, starts again when somebody
+  joins or leaves, and shortens to 5 seconds with four players. In the logs, 10 of 85
+  started lobbies had no join message; the reason is not known.
+- The host removes its room when the match starts and publishes the `s_` label when
+  every player has loaded, typically 6 seconds later and up to 52. Dead Ops repeats
+  this for every level.
+- The players are ordered by when they joined. If the host leaves, the next one
+  becomes the host and publishes the room (`0x4A18FAD8`), in lobbies and in matches.
+  If only one player loses the host, both publish a room.
+- A host removes its room when it leaves. A guest that leaves sends nothing.
+- Suspending the game leaves a lobby, and a match after two seconds.
+
 ## iOS Interoperability
 
 iOS 1.3.5 (`com.activision.callofduty.blackopszombies`) uses the same Demonware
