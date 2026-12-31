@@ -7,6 +7,7 @@
   --muted: #a99d92;
   --hot: #f0672f;
   --open: #8fc46b;
+  --warn: #f5c542;
 }
 
 * { box-sizing: border-box; }
@@ -84,6 +85,30 @@ ul { margin: 0; padding: 0; list-style: none; }
 
 .name { min-width: 0; overflow-wrap: anywhere; }
 .platform { flex: none; width: 1.75rem; height: 1rem; fill: var(--text); }
+
+/* The tip takes its position from the row, so that it always fits. */
+#players li, .seats li { position: relative; }
+.warning { padding: .25rem; border: 0; background: none; color: var(--warn); font: inherit; vertical-align: middle; cursor: help; }
+.warning svg { display: block; width: 1rem; height: 1rem; fill: currentColor; }
+.warning:focus-visible { outline: 2px solid var(--warn); border-radius: 4px; }
+.tip {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% - .3rem);
+  left: 0;
+  max-width: min(100%, 24rem);
+  padding: .5rem .75rem;
+  border: 1px solid var(--warn);
+  border-radius: 6px;
+  background: var(--ground);
+  color: var(--text);
+  font-size: .85rem;
+  line-height: 1.4;
+  text-align: left;
+  opacity: 0;
+  pointer-events: none;
+}
+.warning:hover .tip, .warning:focus .tip { opacity: 1; }
 .quiet { margin: 0; color: var(--muted); }
 
 footer { margin-top: 3rem; color: var(--muted); font-size: .85rem; }

@@ -1,8 +1,10 @@
 "use strict";
 
 const REFRESH_MS = 15000;
-const PLATFORMS = { vita: "PS Vita", ios: "iPhone or iPad", android: "Android" };
+const SVG = "http://www.w3.org/2000/svg";
+const PLATFORMS = { vita: "PS Vita", ios: "iPhone or iPad", android: "Android", portmaster: "Handheld (PortMaster)" };
 const ACTIVITIES = { online: "Not in a room", waiting: "In a room", playing: "Playing" };
+const OUTDATED = "This player needs to update to the latest online patches, or their version will stop working in the future.";
 const byId = (id) => document.getElementById(id);
 
 // Names come from the players, so they are only ever added as text.
@@ -13,18 +15,36 @@ function element(tag, className, ...children) {
   return node;
 }
 
+function svgIcon(symbol, className) {
+  const icon = document.createElementNS(SVG, "svg");
+  icon.setAttribute("class", className);
+  const use = document.createElementNS(SVG, "use");
+  use.setAttribute("href", `#${symbol}`);
+  icon.append(use);
+  return icon;
+}
+
 function platformIcon(platform) {
   if (!Object.hasOwn(PLATFORMS, platform ?? "")) return element("span", "platform");
-  const ns = "http://www.w3.org/2000/svg";
-  const icon = document.createElementNS(ns, "svg");
-  icon.setAttribute("class", "platform");
+  const icon = svgIcon(platform, "platform");
   icon.setAttribute("role", "img");
-  const title = document.createElementNS(ns, "title");
+  const title = document.createElementNS(SVG, "title");
   title.textContent = PLATFORMS[platform];
-  const use = document.createElementNS(ns, "use");
-  use.setAttribute("href", `#${platform}`);
-  icon.append(title, use);
+  icon.prepend(title);
   return icon;
+}
+
+// A button, so that a tap or the keyboard also opens the explanation.
+function playerName(player) {
+  const name = element("span", "name", player.name);
+  if (player.outdated) {
+    const icon = svgIcon("warning", "");
+    icon.setAttribute("aria-hidden", "true");
+    const warning = element("button", "warning", icon, element("span", "tip", OUTDATED));
+    warning.type = "button";
+    name.append(" ", warning);
+  }
+  return name;
 }
 
 function duration(since, now) {
@@ -35,7 +55,7 @@ function duration(since, now) {
 }
 
 function seat(player, role) {
-  return element("li", "", platformIcon(player.platform), element("span", "name", player.name), element("span", "role", role));
+  return element("li", "", platformIcon(player.platform), playerName(player), element("span", "role", role));
 }
 
 function roomCard(room, now) {
@@ -59,7 +79,7 @@ function roomCard(room, now) {
 }
 
 function playerRow(player, now) {
-  return element("li", "", platformIcon(player.platform), element("span", "name", player.name),
+  return element("li", "", platformIcon(player.platform), playerName(player),
     element("span", "detail", ACTIVITIES[player.activity] ?? ""),
     element("span", "detail time", duration(player.since, now)));
 }

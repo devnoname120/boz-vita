@@ -458,16 +458,30 @@ per map and mode played. The original games use event type 2, and the size tells
 them apart: 196 bytes plus the entries on Android, Vita and 32-bit iOS, and 216
 bytes plus the entries on 64-bit iOS.
 
+These fields tell Android from the Vita and from PortMaster handhelds
+(`github.com/Producdevity/cod-boz-port`), which use the server too (`0x4A1B5EF0`):
+
+| Offset | Value | Android | Vita | PortMaster |
+|---|---|---|---|---|
+| 0 | Unique device ID, as text | 16 hexadecimal digits | 32 hexadecimal digits | 32 hexadecimal digits |
+| 44 | `HashString_Djb2Lowercase` of the model, such as `sm-s918b` | Set | -1 | 0 |
+| 48 | OS version | API level in the upper 16 bits | -1 | 0 |
+
+On iOS the OS version has the major version in the upper 16 bits, then the minor
+and patch versions in one byte each. The server uses these fields to show the
+platform of games that do not report it, and to tell PortMaster from Android.
+
 Patched games put their version in the type instead (iOS `0x4A111148`, Android and
 Vita `0x4A1B5CC8`), which only needs eight bits:
 
 | Bits | Value |
 |---|---|
-| 6-7 | Platform: 1 Vita, 2 iOS, 3 Android |
+| 6-7 | Platform: 1 Vita, 2 iOS, 3 Android or PortMaster |
 | 0-5 | Online revision, from 1. Increased when the online behavior changes |
 
 The server (`client.go`) stores the version and shows it in its log. It is not
-authenticated, so use it only for compatibility.
+authenticated, so use it only for compatibility. The dashboard marks games that
+send their statistics without a version as outdated.
 
 | Client | Revision | Changes |
 |---|---|---|
@@ -475,6 +489,7 @@ authenticated, so use it only for compatibility.
 | Vita | 2 | Skips rooms with maps that the port does not have |
 | Vita | 3 | Does not skip started matches on the maps that it has |
 | iOS | 1 | First version that reports itself |
+| PortMaster | 1 | First version that reports itself |
 
 ### Dead Ops Arcade pickups
 

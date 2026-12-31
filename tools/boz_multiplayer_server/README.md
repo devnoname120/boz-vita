@@ -57,6 +57,9 @@ connected players and the open rooms, but no addresses or IDs. The game always
 publishes one player per room and never updates it, so the guests come from the
 join messages. See "Room Lifecycle" in `docs/multiplayer-protocol.md`.
 
+A warning marks players whose game reports no version, because it lacks the
+changes for online play between Vita, iOS and Android.
+
 `robots.txt` keeps search engines out. Set `BOZ_DASHBOARD_ADDRESS` in `.env` to
 use another domain. After a change to `dashboard/site`, only copy the files:
 nothing has to be restarted.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -13,7 +14,7 @@ import (
 func connectForStatus(state *serverState, userID uint64, client clientVersion) *identity {
 	player := &identity{
 		userID:    userID,
-		principal: &principal{userID: userID, client: client},
+		principal: &principal{userID: userID, client: client, platform: client.platform},
 		username:  "LocalPlayer",
 		source:    "198.51.100.77",
 	}
@@ -92,7 +93,7 @@ func TestPublicStatusHasNoPrivateData(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := state.publicStatus()
-	if len(status.Players) != 1 || status.Players[0].publicIdentity != (publicIdentity{"Host", "vita"}) {
+	if len(status.Players) != 1 || status.Players[0].publicIdentity != (publicIdentity{Name: "Host", Platform: "vita"}) {
 		t.Fatalf("players=%+v", status.Players)
 	}
 	contents, err := json.Marshal(status)
@@ -103,6 +104,42 @@ func TestPublicStatusHasNoPrivateData(t *testing.T) {
 		if strings.Contains(string(contents), private) {
 			t.Fatalf("status contains %s: %s", private, contents)
 		}
+	}
+}
+
+func TestStatusMarksOutdatedPlayers(t *testing.T) {
+	s := newStatusScenario(t)
+	host, guest := s.player(1), s.player(2)
+	expect := func(when string, hostOutdated, guestOutdated bool) {
+		t.Helper()
+		status := s.state.publicStatus()
+		got := map[string]bool{}
+		for _, player := range status.Players {
+			got[player.Name] = player.Outdated
+		}
+		if len(got) != 2 || got["Player1"] != hostOutdated || got["LocalPlayer"] != guestOutdated {
+			t.Errorf("%s: players=%+v", when, status.Players)
+		}
+		if room := status.Rooms[0]; room.Host.Outdated != hostOutdated || len(room.Guests) != 1 || room.Guests[0].Outdated != guestOutdated {
+			t.Errorf("%s: room=%+v", when, room)
+		}
+	}
+	s.publish(host, kinoHash)
+	s.state.noteJoinMessage(guest, host.principal)
+	s.wait(5)
+	expect("before the login reports", false, false)
+	s.state.recordLoginReport(host, loginReportEvent, make([]byte, loginReportSize))
+	s.state.recordLoginReport(guest, 0x41, make([]byte, loginReportSize)) // the oldest release with a version
+	expect("after the login reports", true, false)
+	s.state.recordLoginReport(host, 0x81, make([]byte, loginReportSizeIOS64))
+	expect("after the host updated", false, false)
+
+	report := make([]byte, loginReportSize)
+	binary.LittleEndian.PutUint32(report[loginReportOSVersion:], 36<<16)
+	s.state.recordLoginReport(host, loginReportEvent, report)
+	expect("after the host installed the original Android release", true, false)
+	if room := s.state.publicStatus().Rooms[0]; room.Host.Platform != "android" || room.Guests[0].Platform != "vita" {
+		t.Errorf("platforms: %+v", room)
 	}
 }
 

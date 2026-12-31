@@ -22,7 +22,8 @@ type publicStatus struct {
 
 type publicIdentity struct {
 	Name     string `json:"name"`
-	Platform string `json:"platform,omitempty"` // vita, ios or android
+	Platform string `json:"platform,omitempty"` // vita, ios, android or portmaster
+	Outdated bool   `json:"outdated,omitempty"`
 }
 
 type publicPlayer struct {
@@ -41,24 +42,15 @@ type publicRoom struct {
 	Since      time.Time        `json:"since"`
 }
 
-func (c clientVersion) platformName() string {
-	switch c.platform {
-	case clientPlatformVita:
-		return "vita"
-	case clientPlatformIOS:
-		return "ios"
-	case clientPlatformAndroid:
-		return "android"
-	}
-	return ""
-}
-
 // publicLocked prefers the name of the last published room. Until a player
 // publishes one, the server only knows a placeholder.
 func (i *identity) publicLocked() publicIdentity {
 	result := publicIdentity{Name: i.name()}
 	if i.principal != nil {
-		result.Platform = i.principal.client.platformName()
+		if i.principal.platform != clientPlatformUnknown {
+			result.Platform = i.principal.platform.String()
+		}
+		result.Outdated = i.principal.isOutdated()
 		if i.principal.status.playerName != "" {
 			result.Name = i.principal.status.playerName
 		}
